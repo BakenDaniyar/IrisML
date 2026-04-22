@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IrisML — Распознавание по радужной оболочке</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@300;400;600&display=swap');
+
+:root {
+  --bg: #04080f;
+  --cyan: #00f0d4;
+  --blue: #0066ff;
+  --gold: #ffd166;
+  --red: #ff4d6d;
+  --green: #06d6a0;
+  --purple: #bd8eff;
+  --panel: rgba(255,255,255,.03);
+  --border: rgba(0,240,212,.12);
+  --text: #a8c4cc;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:'JetBrains Mono',monospace;overflow-x:hidden}
+
+body::before{
+  content:'';position:fixed;inset:0;
+  background:linear-gradient(rgba(0,240,212,.025) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,240,212,.025) 1px,transparent 1px);
+  background-size:50px 50px;pointer-events:none;z-index:0
+}
+
+nav{
+  position:fixed;top:0;left:0;right:0;z-index:999;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:16px 48px;
+  background:rgba(4,8,15,.9);backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border)
+}
+.logo{font-family:'Syne',sans-serif;font-size:1.3rem;font-weight:800;color:#fff;letter-spacing:2px}
+.logo em{color:var(--cyan);font-style:normal}
+.nav-links{display:flex;gap:8px;flex-wrap:wrap}
+.nav-link{
+  padding:8px 14px;font-size:.72rem;letter-spacing:1px;
+  color:var(--text);text-decoration:none;
+  border:1px solid transparent;transition:all .2s;cursor:pointer;background:transparent
+}
+.nav-link:hover,.nav-link.active{color:var(--cyan);border-color:var(--border)}
+.nav-link.live-link{color:var(--purple)}
+.nav-link.live-link:hover,.nav-link.live-link.active{color:var(--purple);border-color:rgba(189,142,255,.3)}
+
+section{
+  position:relative;z-index:1;
+  min-height:100vh;padding:120px 48px 80px;
+  max-width:1300px;margin:0 auto
+}
+
+/* ── SECTION 1 ── */
+.s1-hero{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:80px;align-items:center;margin-bottom:80px
+}
+.s1-badge{
+  display:inline-block;
+  font-size:.65rem;letter-spacing:3px;color:var(--cyan);
+  border:1px solid var(--border);padding:6px 14px;margin-bottom:20px
+}
+h1{font-family:'Syne',sans-serif;font-size:clamp(2.2rem,4vw,3.8rem);font-weight:800;color:#fff;line-height:1.1;margin-bottom:20px}
+h1 .hl{color:var(--cyan)}
+.lead{font-size:.95rem;line-height:1.8;color:var(--text);margin-bottom:32px}
+
+.eye-diagram{display:flex;align-items:center;justify-content:center;position:relative;height:340px}
+.eye-svg-wrap{position:relative;width:300px;height:300px}
+.glow-ring{position:absolute;inset:-20px;border-radius:50%;border:1px solid rgba(0,240,212,.15);animation:glowPulse 3s ease-in-out infinite}
+.glow-ring:nth-child(2){inset:-40px;animation-delay:.5s;opacity:.6}
+.glow-ring:nth-child(3){inset:-60px;animation-delay:1s;opacity:.3}
+@keyframes glowPulse{0%,100%{transform:scale(1);opacity:.3}50%{transform:scale(1.05);opacity:.7}}
+
+.eye-circle{
+  width:300px;height:300px;border-radius:50%;
+  background:radial-gradient(circle at 50% 50%,#000 0%,#000 20%,#1a3a5c 20%,#0d2240 28%,#1e4a70 28%,#0a1e3a 36%,#163050 36%,#081525 44%,#1a3a5c 44%,#0d2240 52%,#000 52%);
+  border:2px solid rgba(0,240,212,.4);position:relative;overflow:hidden;
+  animation:irisRotate 20s linear infinite;
+  box-shadow:0 0 60px rgba(0,240,212,.2),inset 0 0 40px rgba(0,0,0,.8)
+}
+.eye-circle::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:100px;height:100px;border-radius:50%;background:#000;box-shadow:0 0 20px rgba(0,240,212,.3)}
+.eye-circle::before{content:'';position:absolute;top:20%;left:35%;width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.6);z-index:2}
+@keyframes irisRotate{to{transform:rotate(360deg)}}
+
+.scan-h{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);animation:scanV 3s ease-in-out infinite;box-shadow:0 0 12px var(--cyan);top:50%}
+@keyframes scanV{0%,100%{top:15%;opacity:.5}50%{top:85%;opacity:1}}
+
+.eye-label{position:absolute;font-size:.65rem;letter-spacing:1px;color:var(--cyan);display:flex;align-items:center;gap:8px}
+.eye-label::before{content:'';height:1px;background:var(--cyan);opacity:.5}
+.lbl-cornea{top:10px;left:-140px}.lbl-cornea::before{width:80px}
+.lbl-pupil{top:50%;left:-130px;transform:translateY(-50%)}.lbl-pupil::before{width:60px}
+.lbl-iris{bottom:60px;left:-120px}.lbl-iris::before{width:50px}
+
+.info-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:60px}
+.info-card{background:var(--panel);border:1px solid var(--border);padding:28px;position:relative;overflow:hidden;transition:border-color .25s,background .25s}
+.info-card:hover{border-color:rgba(0,240,212,.4);background:rgba(0,240,212,.04)}
+.info-card::after{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:0;transition:opacity .3s}
+.info-card:hover::after{opacity:1}
+.card-num{font-family:'Syne',sans-serif;font-size:3rem;font-weight:800;color:rgba(0,240,212,.1);line-height:1;margin-bottom:12px}
+.info-card h3{font-family:'Syne',sans-serif;font-size:1rem;color:#fff;margin-bottom:10px}
+.info-card p{font-size:.8rem;line-height:1.7;color:var(--text)}
+
+.tech-table{width:100%;border-collapse:collapse;margin-top:60px;font-size:.8rem}
+.tech-table th{font-family:'Syne',sans-serif;font-size:.7rem;letter-spacing:2px;color:var(--cyan);border-bottom:1px solid var(--border);padding:12px 16px;text-align:left}
+.tech-table td{padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.04);color:var(--text)}
+.tech-table tr:hover td{background:var(--panel)}
+.tag{display:inline-block;padding:3px 10px;border:1px solid var(--border);font-size:.65rem;letter-spacing:1px}
+.tag.good{border-color:rgba(6,214,160,.4);color:var(--green)}
+.tag.medium{border-color:rgba(255,209,102,.4);color:var(--gold)}
+.tag.bad{border-color:rgba(255,77,109,.4);color:var(--red)}
+
+/* ── SECTION THEORY ── */
+#theory{border-top:1px solid var(--border)}
+
+.theory-tabs{
+  display:flex;gap:0;margin-bottom:40px;
+  border:1px solid var(--border);overflow:hidden
+}
+.theory-tab{
+  flex:1;padding:14px 10px;text-align:center;
+  font-size:.65rem;letter-spacing:1.5px;
+  color:var(--text);cursor:pointer;
+  border-right:1px solid var(--border);
+  background:transparent;border-top:none;border-bottom:none;border-left:none;
+  transition:all .2s;font-family:'JetBrains Mono',monospace
+}
+.theory-tab:last-child{border-right:none}
+.theory-tab:hover{color:#fff;background:rgba(255,255,255,.03)}
+.theory-tab.active{color:var(--cyan);background:rgba(0,240,212,.06);border-bottom:2px solid var(--cyan)}
+
+.theory-panel{display:none}
+.theory-panel.active{display:block}
+
+.iris-pipeline{
+  display:grid;grid-template-columns:repeat(5,1fr);
+  gap:0;margin:40px 0;position:relative
+}
+.iris-pipeline::before{
+  content:'';position:absolute;top:40px;left:10%;right:10%;height:1px;
+  background:linear-gradient(90deg,transparent,var(--cyan),transparent);z-index:0
+}
+.pipe-step{
+  display:flex;flex-direction:column;align-items:center;
+  gap:12px;padding:20px 10px;position:relative;z-index:1;background:var(--bg)
+}
+.pipe-icon{
+  width:80px;height:80px;border-radius:50%;
+  border:2px solid var(--border);background:var(--panel);
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.8rem;transition:all .3s;cursor:default
+}
+.pipe-icon:hover{border-color:var(--cyan);box-shadow:0 0 20px rgba(0,240,212,.2)}
+.pipe-title{font-family:'Syne',sans-serif;font-size:.72rem;color:#fff;text-align:center;font-weight:700}
+.pipe-sub{font-size:.6rem;color:var(--text);text-align:center;line-height:1.5}
+.pipe-arrow{position:absolute;right:-12px;top:38px;color:var(--cyan);font-size:.8rem;z-index:2}
+
+.theory-block{
+  background:var(--panel);border:1px solid var(--border);
+  padding:28px;margin-bottom:20px;position:relative;overflow:hidden
+}
+.theory-block::before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:linear-gradient(180deg,var(--cyan),transparent)
+}
+.theory-block h3{font-family:'Syne',sans-serif;font-size:1rem;color:#fff;margin-bottom:12px}
+.theory-block p{font-size:.8rem;line-height:1.8;color:var(--text);margin-bottom:10px}
+.theory-block p:last-child{margin-bottom:0}
+.theory-block.gold::before{background:linear-gradient(180deg,var(--gold),transparent)}
+.theory-block.red::before{background:linear-gradient(180deg,var(--red),transparent)}
+.theory-block.green::before{background:linear-gradient(180deg,var(--green),transparent)}
+
+.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:32px 0}
+.compare-col{background:var(--panel);border:1px solid var(--border);padding:28px}
+.compare-col.trad{border-top:3px solid var(--gold)}
+.compare-col.neural{border-top:3px solid var(--cyan)}
+.compare-col h3{font-family:'Syne',sans-serif;font-size:1rem;color:#fff;margin-bottom:6px}
+.compare-col .subtitle{font-size:.7rem;color:var(--text);margin-bottom:20px;letter-spacing:1px}
+.pros-cons{margin-top:16px}
+.pros-cons h4{font-size:.7rem;letter-spacing:2px;margin-bottom:10px}
+.pros-cons h4.pros{color:var(--green)}
+.pros-cons h4.cons{color:var(--red)}
+.pros-cons ul{list-style:none;display:flex;flex-direction:column;gap:7px;margin-bottom:18px}
+.pros-cons li{font-size:.75rem;line-height:1.6;color:var(--text);padding-left:16px;position:relative}
+.pros-cons li::before{position:absolute;left:0}
+.pros-cons .pros-item::before{content:'✓';color:var(--green)}
+.pros-cons .cons-item::before{content:'✗';color:var(--red)}
+.vs-badge{display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-size:1.5rem;font-weight:800;color:rgba(255,255,255,.15);padding:20px 0}
+.diff-table{width:100%;border-collapse:collapse;margin:24px 0;font-size:.75rem}
+.diff-table th{font-family:'Syne',sans-serif;font-size:.65rem;letter-spacing:2px;color:var(--cyan);border-bottom:1px solid var(--border);padding:10px 14px;text-align:left}
+.diff-table td{padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.04);color:var(--text)}
+.diff-table tr:hover td{background:var(--panel)}
+.diff-table .trad-val{color:var(--gold)}
+.diff-table .nn-val{color:var(--cyan)}
+
+.types-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin:32px 0}
+.type-card{background:var(--panel);border:1px solid var(--border);padding:24px;transition:all .25s;position:relative;overflow:hidden}
+.type-card:hover{border-color:rgba(0,240,212,.35);background:rgba(0,240,212,.04)}
+.type-card .tc-badge{font-size:.6rem;letter-spacing:2px;padding:4px 10px;border:1px solid var(--border);margin-bottom:14px;display:inline-block}
+.tc-trad .tc-badge{border-color:rgba(255,209,102,.4);color:var(--gold)}
+.tc-nn .tc-badge{border-color:rgba(0,240,212,.4);color:var(--cyan)}
+.type-card h3{font-family:'Syne',sans-serif;font-size:.9rem;color:#fff;margin-bottom:10px}
+.type-card p{font-size:.75rem;line-height:1.7;color:var(--text)}
+.type-card .use-case{margin-top:14px;font-size:.65rem;letter-spacing:1px;color:var(--text);border-top:1px solid var(--border);padding-top:12px}
+.type-card .use-case span{color:var(--cyan)}
+
+.layers-wrap{margin:32px 0}
+.layer-row{display:flex;gap:20px;align-items:stretch;margin-bottom:16px}
+.layer-visual{width:80px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);background:var(--panel);font-size:1.5rem}
+.layer-info{flex:1;background:var(--panel);border:1px solid var(--border);padding:20px}
+.layer-info h4{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;margin-bottom:6px}
+.layer-info .layer-tag{font-size:.6rem;letter-spacing:2px;color:var(--cyan);margin-bottom:10px}
+.layer-info p{font-size:.75rem;line-height:1.7;color:var(--text)}
+.layer-formula{margin-top:10px;font-size:.7rem;color:var(--gold);background:rgba(255,209,102,.05);border:1px solid rgba(255,209,102,.15);padding:8px 12px}
+
+.arch-flow{display:flex;align-items:center;gap:0;margin:32px 0;overflow-x:auto;padding-bottom:10px}
+.arch-box{flex-shrink:0;padding:12px 16px;background:var(--panel);border:1px solid var(--border);text-align:center;min-width:100px}
+.arch-box .ab-name{font-family:'Syne',sans-serif;font-size:.7rem;color:#fff;margin-bottom:4px}
+.arch-box .ab-size{font-size:.6rem;color:var(--cyan)}
+.arch-box.highlight{border-color:rgba(0,240,212,.5);background:rgba(0,240,212,.06)}
+.arch-arrow{color:var(--border);font-size:1rem;flex-shrink:0;padding:0 4px}
+
+.seg-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:32px 0}
+.seg-step{background:var(--panel);border:1px solid var(--border);padding:20px;text-align:center;position:relative}
+.seg-step .step-num{font-family:'Syne',sans-serif;font-size:2rem;font-weight:800;color:rgba(0,240,212,.1);line-height:1;margin-bottom:10px}
+.seg-step h4{font-family:'Syne',sans-serif;font-size:.78rem;color:#fff;margin-bottom:8px}
+.seg-step p{font-size:.7rem;line-height:1.6;color:var(--text)}
+.seg-visual{width:60px;height:60px;border-radius:50%;margin:0 auto 12px;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:1.4rem;background:rgba(0,240,212,.04)}
+.seg-table{width:100%;border-collapse:collapse;font-size:.75rem;margin-top:24px}
+.seg-table th{font-family:'Syne',sans-serif;font-size:.65rem;letter-spacing:2px;color:var(--cyan);border-bottom:1px solid var(--border);padding:10px 14px;text-align:left}
+.seg-table td{padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.04);color:var(--text)}
+
+.task-box{background:rgba(0,240,212,.03);border:1px solid rgba(0,240,212,.25);padding:32px;margin:32px 0;position:relative}
+.task-box::before{content:'ЗАДАНИЕ';position:absolute;top:-10px;left:20px;font-size:.6rem;letter-spacing:3px;color:var(--cyan);background:var(--bg);padding:0 8px}
+.task-box h3{font-family:'Syne',sans-serif;font-size:1.1rem;color:#fff;margin-bottom:16px}
+.task-box p{font-size:.8rem;line-height:1.8;color:var(--text);margin-bottom:12px}
+.task-steps{display:flex;flex-direction:column;gap:12px;margin:20px 0}
+.task-step{display:flex;gap:16px;align-items:flex-start;background:var(--panel);border:1px solid var(--border);padding:16px}
+.task-step-num{font-family:'Syne',sans-serif;font-size:1.2rem;font-weight:800;color:var(--cyan);flex-shrink:0;min-width:30px}
+.task-step-text{font-size:.78rem;line-height:1.7;color:var(--text)}
+.task-step-text strong{color:#fff}
+
+.quiz-task{background:var(--panel);border:1px solid var(--border);padding:28px;margin-top:32px}
+.quiz-task h4{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;margin-bottom:20px;letter-spacing:1px}
+.q-item{margin-bottom:20px}
+.q-item p{font-size:.8rem;color:var(--text);margin-bottom:10px;line-height:1.6}
+.q-options{display:flex;flex-direction:column;gap:8px}
+.q-opt{display:flex;align-items:center;gap:10px;padding:10px 14px;background:transparent;border:1px solid var(--border);color:var(--text);cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:.75rem;text-align:left;transition:all .2s;width:100%}
+.q-opt:hover:not(:disabled){border-color:rgba(0,240,212,.4);color:#fff}
+.q-opt.correct{border-color:var(--green);background:rgba(6,214,160,.1);color:var(--green)}
+.q-opt.wrong{border-color:var(--red);background:rgba(255,77,109,.08);color:var(--red)}
+.q-opt:disabled{cursor:not-allowed}
+.q-feedback{font-size:.72rem;margin-top:8px;padding:8px 12px;display:none}
+.q-feedback.show{display:block}
+.q-feedback.ok{color:var(--green);border-left:2px solid var(--green)}
+.q-feedback.fail{color:var(--red);border-left:2px solid var(--red)}
+.quiz-score-bar{display:flex;gap:16px;align-items:center;padding:14px 20px;background:rgba(0,240,212,.04);border:1px solid var(--border);margin-bottom:20px;font-size:.75rem}
+.q-score-num{font-family:'Syne',sans-serif;font-size:1.2rem;color:var(--cyan);font-weight:800}
+.reset-btn{margin-top:20px;padding:10px 24px;background:transparent;border:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:.72rem;cursor:pointer;transition:all .2s}
+.reset-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+
+/* ── SECTION TRAINING ── */
+#training{border-top:1px solid var(--border)}
+.section-header{margin-bottom:60px}
+.section-header .badge{font-size:.65rem;letter-spacing:3px;color:var(--gold);border:1px solid rgba(255,209,102,.3);padding:6px 14px;display:inline-block;margin-bottom:16px}
+.section-header h2{font-family:'Syne',sans-serif;font-size:clamp(1.8rem,3vw,2.8rem);font-weight:800;color:#fff;margin-bottom:12px}
+.section-header p{font-size:.85rem;line-height:1.7;max-width:600px}
+
+.celeb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:48px}
+.celeb-card{background:var(--panel);border:1px solid var(--border);padding:20px;cursor:pointer;transition:all .2s;position:relative;overflow:hidden}
+.celeb-card:hover{border-color:rgba(255,209,102,.5);background:rgba(255,209,102,.04)}
+.celeb-card.selected{border-color:var(--gold);background:rgba(255,209,102,.08)}
+.celeb-card.trained{border-color:rgba(6,214,160,.5);background:rgba(6,214,160,.05)}
+.celeb-img{width:100%;aspect-ratio:1;object-fit:cover;margin-bottom:12px;filter:grayscale(20%);border:1px solid var(--border)}
+.celeb-name{font-family:'Syne',sans-serif;font-size:.85rem;font-weight:700;color:#fff;margin-bottom:4px}
+.celeb-role{font-size:.7rem;color:var(--text);letter-spacing:1px}
+.celeb-status{position:absolute;top:12px;right:12px;font-size:.6rem;letter-spacing:1px;padding:3px 8px;background:rgba(6,214,160,.2);border:1px solid var(--green);color:var(--green);display:none}
+.celeb-card.trained .celeb-status{display:block}
+.celeb-check{position:absolute;top:12px;left:12px;width:20px;height:20px;border:1px solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:.7rem;color:var(--gold)}
+.celeb-card:not(.selected) .celeb-check{display:none}
+
+.training-panel{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:48px}
+.train-card{background:var(--panel);border:1px solid var(--border);padding:28px}
+.train-card h4{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;margin-bottom:20px;letter-spacing:1px}
+
+.epoch-row{display:flex;flex-direction:column;gap:12px}
+.epoch-item{display:flex;flex-direction:column;gap:6px}
+.epoch-label{display:flex;justify-content:space-between;font-size:.7rem;color:var(--text)}
+.epoch-bar{height:4px;background:rgba(255,255,255,.05);position:relative;overflow:hidden}
+.epoch-fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--gold),var(--cyan));width:0%;transition:width 0.3s ease}
+
+.train-log{font-size:.72rem;line-height:1.8;height:200px;overflow-y:auto;color:#4a7a8a}
+.train-log .log-line{margin-bottom:2px}
+.train-log .log-ok{color:var(--green)}
+.train-log .log-warn{color:var(--gold)}
+.train-log .log-cyan{color:var(--cyan)}
+
+.network-viz{background:var(--panel);border:1px solid var(--border);padding:28px;margin-bottom:32px}
+.nn-canvas{width:100%;height:160px;position:relative;display:flex;align-items:center;justify-content:space-around}
+.nn-layer{display:flex;flex-direction:column;align-items:center;gap:6px}
+.nn-label{font-size:.6rem;color:var(--text);letter-spacing:1px;margin-top:8px}
+.nn-node{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:rgba(0,240,212,.05);transition:all .3s;position:relative}
+.nn-node.active{border-color:var(--cyan);background:rgba(0,240,212,.2);box-shadow:0 0 12px rgba(0,240,212,.4)}
+.nn-node.mid{width:22px;height:22px}
+
+.train-btn{width:100%;padding:16px;background:transparent;border:1px solid var(--gold);color:var(--gold);font-family:'Syne',sans-serif;font-size:.85rem;font-weight:700;letter-spacing:2px;cursor:pointer;transition:all .25s;position:relative;overflow:hidden}
+.train-btn:hover{background:rgba(255,209,102,.1)}
+.train-btn:disabled{opacity:.4;cursor:not-allowed}
+.train-btn.done{border-color:var(--green);color:var(--green)}
+
+.accuracy-display{display:flex;align-items:center;gap:20px;background:var(--panel);border:1px solid var(--border);padding:20px 28px;margin-top:20px}
+.acc-num{font-family:'Syne',sans-serif;font-size:2.4rem;font-weight:800;color:var(--cyan);min-width:100px}
+.acc-bar-wrap{flex:1}
+.acc-label{font-size:.65rem;letter-spacing:2px;color:var(--text);margin-bottom:8px}
+.acc-bar{height:6px;background:rgba(255,255,255,.05);position:relative;overflow:hidden}
+.acc-fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--blue),var(--cyan));width:0%;transition:width .5s ease}
+
+/* ── SECTION TEST ── */
+#test{border-top:1px solid var(--border)}
+.section-header .badge.green{border-color:rgba(6,214,160,.4);color:var(--green)}
+
+.quiz-wrap{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}
+.eye-question{background:var(--panel);border:1px solid var(--border);padding:28px;text-align:center}
+.eye-question h4{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;letter-spacing:1px;margin-bottom:20px}
+.question-img{width:100%;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--border);margin-bottom:20px;filter:saturate(0.7) contrast(1.1)}
+.model-thinking{font-size:.7rem;color:var(--cyan);animation:blink 1s ease-in-out infinite;min-height:20px}
+@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+
+.choices-panel h4{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;letter-spacing:1px;margin-bottom:20px}
+.choices-grid{display:flex;flex-direction:column;gap:12px}
+.choice-btn{display:flex;align-items:center;gap:16px;background:var(--panel);border:1px solid var(--border);padding:16px;cursor:pointer;transition:all .2s;text-align:left;width:100%}
+.choice-btn:hover:not(:disabled){border-color:rgba(0,240,212,.4);background:rgba(0,240,212,.04)}
+.choice-btn:disabled{cursor:not-allowed}
+.choice-btn.correct{border-color:var(--green);background:rgba(6,214,160,.1)}
+.choice-btn.wrong{border-color:var(--red);background:rgba(255,77,109,.08)}
+.choice-btn.revealed{border-color:var(--green);background:rgba(6,214,160,.06)}
+.choice-avatar{width:52px;height:52px;object-fit:cover;border:1px solid var(--border);flex-shrink:0}
+.choice-info{flex:1}
+.choice-name{font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;margin-bottom:4px}
+.choice-role{font-size:.7rem;color:var(--text)}
+.choice-conf{font-size:.75rem;color:var(--cyan);font-weight:600;white-space:nowrap}
+.conf-bar{width:60px;height:3px;background:rgba(255,255,255,.1);margin-top:4px;overflow:hidden}
+.conf-fill{height:100%;background:var(--cyan);width:0%;transition:width .6s}
+
+.result-box{margin-top:28px;padding:20px;text-align:center;display:none}
+.result-box.show{display:block}
+.result-box.ok{border:1px solid var(--green)}
+.result-box.fail{border:1px solid var(--red)}
+.result-emoji{font-size:2rem;margin-bottom:8px}
+.result-text{font-family:'Syne',sans-serif;font-size:1rem;font-weight:700;color:#fff;margin-bottom:8px}
+.result-sub{font-size:.75rem;color:var(--text)}
+
+.score-bar{display:flex;align-items:center;gap:20px;background:var(--panel);border:1px solid var(--border);padding:16px 24px;margin-bottom:32px}
+.score-label{font-size:.7rem;letter-spacing:2px;color:var(--text)}
+.score-num{font-family:'Syne',sans-serif;font-size:1.4rem;font-weight:800;color:var(--cyan)}
+.next-btn{width:100%;padding:14px;margin-top:16px;background:transparent;border:1px solid var(--cyan);color:var(--cyan);font-family:'Syne',sans-serif;font-size:.8rem;font-weight:700;letter-spacing:2px;cursor:pointer;transition:all .25s;display:none}
+.next-btn.show{display:block}
+.next-btn:hover{background:rgba(0,240,212,.1)}
+
+.locked-msg{text-align:center;padding:60px 40px;border:1px solid var(--border);background:var(--panel);margin-top:40px}
+.locked-msg .icon{font-size:2.5rem;margin-bottom:16px}
+.locked-msg h3{font-family:'Syne',sans-serif;color:#fff;margin-bottom:8px}
+.locked-msg p{font-size:.8rem;color:var(--text)}
+
+.divider{border:none;border-top:1px solid var(--border);margin:60px 0}
+.footnote{font-size:.7rem;color:#2a4a5a;letter-spacing:1px;margin-top:8px}
+
+/* ════════════════════════════════
+   SECTION 5 — LIVE DATASET
+════════════════════════════════ */
+#live{border-top:1px solid rgba(189,142,255,.2)}
+
+/* Pipeline bar */
+.s5-pipeline{
+  display:flex;gap:0;margin-bottom:48px;
+  border:1px solid rgba(189,142,255,.2);overflow:hidden
+}
+.s5-step{
+  flex:1;padding:16px 10px;text-align:center;
+  border-right:1px solid rgba(189,142,255,.15);
+  position:relative;transition:all .3s;cursor:default
+}
+.s5-step:last-child{border-right:none}
+.s5-step.s5-active{background:rgba(189,142,255,.08);border-bottom:2px solid var(--purple)}
+.s5-step.s5-done{background:rgba(6,214,160,.04);border-bottom:2px solid var(--green)}
+.s5-step .sn{
+  font-family:'Syne',sans-serif;font-size:1.3rem;font-weight:800;
+  color:rgba(255,255,255,.06);line-height:1;margin-bottom:5px;transition:color .3s
+}
+.s5-step.s5-active .sn{color:var(--purple)}
+.s5-step.s5-done .sn{color:var(--green)}
+.s5-step .st{font-size:.62rem;letter-spacing:1.5px;color:var(--text);transition:color .3s}
+.s5-step.s5-active .st{color:var(--purple)}
+.s5-step.s5-done .st{color:var(--green)}
+.s5-step .ss{font-size:.58rem;color:#2a4a5a;margin-top:3px}
+
+/* Panels */
+.s5-panel{display:none}
+.s5-panel.s5-visible{display:block}
+
+/* Info bar */
+.s5-infobar{
+  background:rgba(189,142,255,.04);border:1px solid rgba(189,142,255,.2);
+  padding:14px 18px;margin-bottom:28px;
+  display:flex;align-items:flex-start;gap:12px;font-size:.75rem;line-height:1.7
+}
+.s5-infobar .ii{font-size:1.1rem;flex-shrink:0;margin-top:1px}
+.s5-infobar p{color:var(--text)}
+.s5-infobar strong{color:var(--purple)}
+
+/* Mode toggle */
+.mode-toggle{
+  display:flex;gap:0;margin-bottom:24px;
+  border:1px solid rgba(189,142,255,.2);overflow:hidden;width:fit-content
+}
+.mode-btn{
+  padding:10px 20px;font-size:.65rem;letter-spacing:1.5px;
+  background:transparent;border:none;color:var(--text);
+  cursor:pointer;font-family:'JetBrains Mono',monospace;
+  transition:all .2s;
+}
+.mode-btn.active{background:rgba(189,142,255,.12);color:var(--purple)}
+.mode-btn:first-child{border-right:1px solid rgba(189,142,255,.2)}
+
+/* 2-col layout */
+.s5-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+
+/* Camera box */
+.s5-cam-box{background:var(--panel);border:1px solid var(--border);padding:22px}
+.s5-cam-box h3{font-family:'Syne',sans-serif;font-size:.82rem;color:#fff;letter-spacing:1px;margin-bottom:16px}
+
+.s5-cam-wrap{
+  position:relative;width:100%;aspect-ratio:4/3;
+  background:#000;overflow:hidden;border:1px solid var(--border);margin-bottom:12px
+}
+#s5video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}
+#s5video2{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}
+
+.s5-overlay{
+  position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;flex-direction:column;gap:10px;
+  background:rgba(4,8,15,.88);font-size:.75rem;color:var(--text);
+  letter-spacing:1px;text-align:center;padding:20px
+}
+.s5-overlay .oi{font-size:2.2rem;margin-bottom:6px}
+
+/* Eye guide */
+.s5-eye-guide{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:54%;aspect-ratio:2.5/1;
+  border:2px solid rgba(189,142,255,.65);border-radius:50%;
+  pointer-events:none;
+  box-shadow:0 0 0 9999px rgba(0,0,0,.42);
+  animation:eg 2s ease-in-out infinite
+}
+@keyframes eg{0%,100%{border-color:rgba(189,142,255,.35)}50%{border-color:rgba(189,142,255,.95);box-shadow:0 0 0 9999px rgba(0,0,0,.42),0 0 18px rgba(189,142,255,.3)}}
+
+/* Face guide */
+.s5-face-guide{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-55%);
+  width:46%;aspect-ratio:.75/1;
+  border:2px solid rgba(189,142,255,.65);border-radius:50% 50% 45% 45%;
+  pointer-events:none;
+  box-shadow:0 0 0 9999px rgba(0,0,0,.42);
+  animation:eg 2s ease-in-out infinite
+}
+
+.s5-scanline{
+  position:absolute;left:10%;right:10%;height:1.5px;
+  background:linear-gradient(90deg,transparent,var(--purple),transparent);
+  box-shadow:0 0 8px var(--purple);top:50%;
+  animation:sl 2.5s ease-in-out infinite
+}
+@keyframes sl{0%,100%{transform:translateY(-20px);opacity:.35}50%{transform:translateY(20px);opacity:1}}
+
+.s5-corners span{
+  position:absolute;width:12px;height:12px;
+  border-color:var(--purple);border-style:solid;border-width:0
+}
+.s5-corners .c-tl{top:0;left:0;border-top-width:2px;border-left-width:2px}
+.s5-corners .c-tr{top:0;right:0;border-top-width:2px;border-right-width:2px}
+.s5-corners .c-bl{bottom:0;left:0;border-bottom-width:2px;border-left-width:2px}
+.s5-corners .c-br{bottom:0;right:0;border-bottom-width:2px;border-right-width:2px}
+
+/* Status row */
+.s5-status{
+  display:flex;align-items:center;gap:10px;
+  font-size:.65rem;letter-spacing:1px;padding:8px 12px;
+  border:1px solid var(--border);margin-bottom:12px
+}
+.s5-dot{width:7px;height:7px;border-radius:50%;background:#1a3a5c;flex-shrink:0}
+.s5-dot.on{background:var(--green);animation:dp 1s ease-in-out infinite}
+.s5-dot.warn{background:var(--gold)}
+@keyframes dp{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* Buttons */
+.s5-btn{
+  width:100%;padding:13px;background:transparent;
+  font-family:'Syne',sans-serif;font-size:.78rem;font-weight:700;
+  letter-spacing:2px;cursor:pointer;transition:all .25s;
+  margin-bottom:8px;border:2px solid
+}
+.s5-btn.purple{border-color:var(--purple);color:var(--purple)}
+.s5-btn.purple:hover:not(:disabled){background:rgba(189,142,255,.1)}
+.s5-btn.cyan{border-color:var(--cyan);color:var(--cyan)}
+.s5-btn.cyan:hover:not(:disabled){background:rgba(0,240,212,.08)}
+.s5-btn.gold{border-color:var(--gold);color:var(--gold)}
+.s5-btn.gold:hover:not(:disabled){background:rgba(255,209,102,.08)}
+.s5-btn.green{border-color:var(--green);color:var(--green)}
+.s5-btn:disabled{opacity:.3;cursor:not-allowed}
+.s5-btn.flash-anim{animation:btnflash .15s ease-out}
+@keyframes btnflash{0%{background:rgba(189,142,255,.4)}100%{background:transparent}}
+
+/* Shots strip */
+.s5-strip{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap}
+.s5-thumb{width:52px;height:40px;object-fit:cover;border:1px solid var(--border);opacity:.6;transition:all .3s;flex-shrink:0}
+.s5-thumb.new{border-color:var(--purple);opacity:1;box-shadow:0 0 8px rgba(189,142,255,.3)}
+.s5-slot{width:52px;height:40px;border:1px dashed rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-size:.58rem;color:#1a3a5c}
+
+/* Persons panel */
+.s5-persons{background:var(--panel);border:1px solid var(--border);padding:22px}
+.s5-persons h3{font-family:'Syne',sans-serif;font-size:.82rem;color:#fff;letter-spacing:1px;margin-bottom:16px}
+
+.s5-name-row{display:flex;gap:8px;margin-bottom:10px}
+.s5-name-inp{
+  flex:1;background:rgba(255,255,255,.04);border:1px solid var(--border);
+  color:#fff;font-family:'JetBrains Mono',monospace;font-size:.76rem;
+  padding:9px 12px;outline:none;transition:border-color .2s
+}
+.s5-name-inp:focus{border-color:rgba(189,142,255,.5)}
+.s5-name-inp::placeholder{color:#2a4a5a}
+.s5-add-btn{
+  padding:9px 14px;background:transparent;border:1px solid var(--purple);
+  color:var(--purple);font-family:'JetBrains Mono',monospace;font-size:.72rem;
+  cursor:pointer;transition:all .2s;white-space:nowrap;letter-spacing:1px
+}
+.s5-add-btn:hover{background:rgba(189,142,255,.1)}
+
+.s5-person-list{display:flex;flex-direction:column;gap:8px;margin-bottom:16px;min-height:50px}
+.s5-pitem{
+  display:flex;align-items:center;gap:12px;
+  background:var(--bg);border:1px solid var(--border);
+  padding:10px 14px;cursor:pointer;position:relative;overflow:hidden;
+  transition:all .2s
+}
+.s5-pitem::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--purple)}
+.s5-pitem.ready::before{background:var(--green)}
+.s5-pitem.sel{outline:1px solid var(--purple)}
+.s5-pitem:hover{background:rgba(189,142,255,.04)}
+.s5-pavatar{display:flex;gap:3px}
+.s5-pa{width:28px;height:24px;object-fit:cover;border:1px solid var(--border)}
+.s5-pa.empty{background:#0a1525;border:1px dashed #1a3a5c}
+.s5-pinfo{flex:1}
+.s5-pname{font-family:'Syne',sans-serif;font-size:.78rem;color:#fff;margin-bottom:2px}
+.s5-pcount{font-size:.62rem;color:var(--text)}
+.s5-ptag{font-size:.58rem;letter-spacing:1.5px;color:var(--green);padding:2px 7px;border:1px solid rgba(6,214,160,.3)}
+.s5-pdel{background:transparent;border:1px solid rgba(255,77,109,.25);color:var(--red);font-size:.62rem;padding:3px 7px;cursor:pointer;transition:all .2s;letter-spacing:1px}
+.s5-pdel:hover{background:rgba(255,77,109,.1)}
+
+.s5-hint{font-size:.65rem;color:#2a4a5a;letter-spacing:.5px;margin:8px 0;line-height:1.6}
+.s5-hint span{color:var(--purple)}
+
+.s5-ds-status{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.s5-ds-row{display:flex;align-items:center;gap:8px;font-size:.65rem}
+.s5-ds-bar{flex:1;height:3px;background:rgba(255,255,255,.05);overflow:hidden;max-width:90px}
+.s5-ds-fill{height:100%;transition:width .3s}
+
+/* Training panel */
+.s5-train-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.s5-train-card{background:var(--panel);border:1px solid var(--border);padding:24px}
+.s5-train-card h3{font-family:'Syne',sans-serif;font-size:.82rem;color:#fff;letter-spacing:1px;margin-bottom:20px}
+.s5-ds-preview{display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
+.s5-dp-row{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);padding:9px 12px}
+.s5-dp-name{font-family:'Syne',sans-serif;font-size:.75rem;color:#fff;flex:1}
+.s5-dp-bar{height:3px;flex:1;background:rgba(255,255,255,.05);overflow:hidden;max-width:80px}
+.s5-dp-fill{height:100%;background:var(--purple)}
+.s5-dp-count{font-size:.62rem;color:var(--text)}
+.s5-params{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px}
+.s5-param{background:var(--bg);border:1px solid var(--border);padding:10px;text-align:center}
+.s5-param .pl{font-size:.56rem;letter-spacing:2px;color:var(--text);margin-bottom:3px}
+.s5-param .pv{font-family:'Syne',sans-serif;font-size:.9rem;color:var(--cyan);font-weight:700}
+.s5-ep-progress{display:flex;flex-direction:column;gap:7px;margin-bottom:20px}
+.s5-ep-row{display:flex;align-items:center;gap:10px}
+.s5-ep-lbl{font-size:.62rem;color:var(--text);min-width:72px}
+.s5-ep-bar{flex:1;height:4px;background:rgba(255,255,255,.05);overflow:hidden}
+.s5-ep-fill{height:100%;background:linear-gradient(90deg,var(--purple),var(--cyan));width:0%;transition:width .3s}
+.s5-ep-val{font-size:.62rem;color:var(--cyan);min-width:46px;text-align:right}
+.s5-metrics{display:flex;gap:12px;margin-top:16px}
+.s5-metric{flex:1;background:var(--bg);border:1px solid var(--border);padding:12px;text-align:center}
+.s5-metric .ml{font-size:.56rem;letter-spacing:2px;color:var(--text);margin-bottom:4px}
+.s5-metric .mv{font-family:'Syne',sans-serif;font-size:1.2rem;font-weight:800;color:var(--cyan)}
+
+.s5-log-card{background:var(--panel);border:1px solid var(--border);padding:24px}
+.s5-log-card h3{font-family:'Syne',sans-serif;font-size:.82rem;color:#fff;letter-spacing:1px;margin-bottom:16px}
+.s5-log{font-size:.68rem;line-height:1.8;height:300px;overflow-y:auto;color:#2a4a5a}
+.s5-log .ll{display:block;margin-bottom:1px}
+.s5-log .lc{color:var(--cyan)}
+.s5-log .lg{color:var(--green)}
+.s5-log .lw{color:var(--gold)}
+.s5-log .lp{color:var(--purple)}
+
+/* Recognition panel */
+.s5-recog-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:32px;align-items:start}
+.s5-result-panel{background:var(--panel);border:1px solid var(--border);padding:24px}
+.s5-result-panel h3{font-family:'Syne',sans-serif;font-size:.82rem;color:#fff;letter-spacing:1px;margin-bottom:18px}
+.s5-id-box{
+  text-align:center;padding:32px 16px;border:1px solid var(--border);
+  background:var(--bg);margin-bottom:16px;min-height:160px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center
+}
+.s5-id-icon{font-size:2.5rem;margin-bottom:10px}
+.s5-id-name{font-family:'Syne',sans-serif;font-size:1.5rem;font-weight:800;color:#fff;margin-bottom:5px}
+.s5-id-conf{font-size:.72rem;color:var(--cyan);margin-bottom:6px}
+.s5-id-tag{display:inline-block;font-size:.6rem;letter-spacing:2px;padding:4px 12px;border:1px solid}
+.s5-id-tag.ok{border-color:var(--green);color:var(--green)}
+.s5-id-tag.fail{border-color:var(--red);color:var(--red)}
+.s5-id-tag.wait{border-color:var(--gold);color:var(--gold)}
+.s5-thinking{font-size:.68rem;color:var(--gold);animation:blink 1s ease-in-out infinite;min-height:18px;margin-top:6px}
+
+.s5-prob-bars{display:flex;flex-direction:column;gap:7px;margin-bottom:16px}
+.s5-pb-row{display:flex;align-items:center;gap:8px}
+.s5-pb-name{font-size:.68rem;color:var(--text);min-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s5-pb-bar{flex:1;height:5px;background:rgba(255,255,255,.05);overflow:hidden}
+.s5-pb-fill{height:100%;background:var(--purple);width:0%;transition:width .5s}
+.s5-pb-fill.top{background:linear-gradient(90deg,var(--cyan),var(--purple))}
+.s5-pb-val{font-size:.62rem;color:var(--cyan);min-width:36px;text-align:right}
+
+.s5-hist{display:flex;flex-direction:column;gap:5px;max-height:160px;overflow-y:auto;margin-top:14px}
+.s5-hitem{display:flex;align-items:center;gap:8px;font-size:.65rem;padding:6px 10px;border:1px solid var(--border);background:var(--bg)}
+.s5-hdot{width:5px;height:5px;border-radius:50%;flex-shrink:0}
+.s5-hdot.ok{background:var(--green)}
+.s5-hdot.fail{background:var(--red)}
+.s5-hname{color:#fff;font-family:'Syne',sans-serif}
+.s5-hconf{color:var(--cyan);margin-left:auto}
+.s5-htime{color:#2a4a5a}
+
+.s5-reset-btn{
+  margin-top:36px;width:100%;padding:12px;
+  background:transparent;border:1px solid rgba(255,77,109,.25);
+  color:var(--red);font-family:'JetBrains Mono',monospace;
+  font-size:.68rem;letter-spacing:1px;cursor:pointer;transition:all .2s
+}
+.s5-reset-btn:hover{background:rgba(255,77,109,.06)}
+
+/* ── SHARED SCROLLBAR ── */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border)}
+
+@media(max-width:900px){
+  section{padding:100px 24px 60px}
+  nav{padding:14px 20px}
+  .s1-hero,.training-panel,.quiz-wrap,.compare-grid,.types-grid,
+  .s5-grid,.s5-train-grid,.s5-recog-grid{grid-template-columns:1fr}
+  .celeb-grid{grid-template-columns:repeat(2,1fr)}
+  .info-cards{grid-template-columns:1fr}
+  .eye-diagram{height:240px}
+  .eye-circle,.eye-svg-wrap{width:200px;height:200px}
+  .eye-label{display:none}
+  .iris-pipeline{grid-template-columns:repeat(2,1fr)}
+  .seg-steps{grid-template-columns:repeat(2,1fr)}
+  .theory-tabs{flex-wrap:wrap}
+  .theory-tab{flex:none;width:50%}
+  .s5-pipeline{flex-wrap:wrap}
+  .s5-step{flex:none;width:33.33%}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">Iris<em>ML</em></div>
+  <div class="nav-links">
+    <a class="nav-link active" onclick="navScroll('info',0,event)">01 Введение</a>
+    <a class="nav-link" onclick="navScroll('theory',1,event)">02 Теория</a>
+    <a class="nav-link" onclick="navScroll('training',2,event)">03 Обучение</a>
+    <a class="nav-link" onclick="navScroll('test',3,event)">04 Тест МО</a>
+    <a class="nav-link live-link" onclick="navScroll('live',4,event)">05 Живой датасет ✦</a>
+  </div>
+</nav>
+
+<!-- ════════════ SECTION 1 — ВВЕДЕНИЕ ════════════ -->
+<section id="info">
+  <div class="s1-hero">
+    <div>
+      <div class="s1-badge">01 / БИОМЕТРИЯ</div>
+      <h1>Распознавание по<br><span class="hl">радужной оболочке</span><br>глаза</h1>
+      <p class="lead">Радужная оболочка — уникальная «цифровая подпись» каждого человека. Её узор формируется до рождения и не меняется всю жизнь. Это делает её идеальным биометрическим идентификатором.</p>
+      <div class="s1-badge" style="color:var(--text);border-color:var(--border)">
+        Точность: 99.99% &nbsp;·&nbsp; FAR: 1 на 10 000 000 &nbsp;·&nbsp; Скорость: &lt;1 сек
+      </div>
+    </div>
+    <div class="eye-diagram">
+      <div class="eye-svg-wrap">
+        <div class="glow-ring"></div>
+        <div class="glow-ring"></div>
+        <div class="glow-ring"></div>
+        <div class="eye-circle"></div>
+        <div class="scan-h"></div>
+        <span class="eye-label lbl-cornea">РОГОВИЦА</span>
+        <span class="eye-label lbl-pupil">ЗРАЧОК</span>
+        <span class="eye-label lbl-iris">РАДУЖКА</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="info-cards">
+    <div class="info-card">
+      <div class="card-num">01</div>
+      <h3>Уникальность паттерна</h3>
+      <p>Радужная оболочка содержит более 200 уникальных признаков: крипты, борозды, пигментные пятна, волокна. Вероятность совпадения двух радужек — 1 на 10⁷⁸.</p>
+    </div>
+    <div class="info-card">
+      <div class="card-num">02</div>
+      <h3>IrisCode: алгоритм Daugman</h3>
+      <p>Изображение преобразуется в 256-битный хэш с помощью Gabor-фильтров. Сравнение двух кодов через расстояние Хэмминга занимает микросекунды.</p>
+    </div>
+    <div class="info-card">
+      <div class="card-num">03</div>
+      <h3>Защита от подделки</h3>
+      <p>Liveness Detection определяет живой глаз по микродвижениям, реакции зрачка на свет и 3D-структуре. Фото, видео и контактные линзы — не работают.</p>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <table class="tech-table">
+    <thead>
+      <tr><th>Биометрия</th><th>Точность</th><th>Скорость</th><th>Подделка</th><th>Стабильность</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td style="color:#fff;font-weight:600">Радужная оболочка</td>
+        <td><span class="tag good">99.99%</span></td>
+        <td><span class="tag good">&lt;1 сек</span></td>
+        <td><span class="tag good">Крайне сложно</span></td>
+        <td><span class="tag good">Вся жизнь</span></td>
+      </tr>
+      <tr>
+        <td>Лицо (2D)</td>
+        <td><span class="tag medium">97–99%</span></td>
+        <td><span class="tag good">&lt;1 сек</span></td>
+        <td><span class="tag medium">Фото/маска</span></td>
+        <td><span class="tag medium">Меняется</span></td>
+      </tr>
+      <tr>
+        <td>Отпечаток пальца</td>
+        <td><span class="tag medium">98–99%</span></td>
+        <td><span class="tag good">&lt;2 сек</span></td>
+        <td><span class="tag medium">Слепок</span></td>
+        <td><span class="tag medium">Повреждения</span></td>
+      </tr>
+      <tr>
+        <td>Голос</td>
+        <td><span class="tag medium">90–95%</span></td>
+        <td><span class="tag medium">2–5 сек</span></td>
+        <td><span class="tag medium">Запись</span></td>
+        <td><span class="tag medium">Болезнь/возраст</span></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ════════════ SECTION 2 — ТЕОРИЯ ════════════ -->
+<section id="theory">
+  <div class="section-header">
+    <div class="badge" style="color:var(--cyan);border-color:var(--border)">02 / ТЕОРИЯ МО</div>
+    <h2>Машинное обучение<br>для радужной оболочки</h2>
+    <p>Полный теоретический разбор: от биологии глаза до нейронных сетей, от традиционных методов до глубокого обучения.</p>
+  </div>
+
+  <div class="theory-tabs">
+    <button class="theory-tab active" onclick="showTab('t-iris')">Как работает МО</button>
+    <button class="theory-tab" onclick="showTab('t-compare')">Традиц. vs Нейросети</button>
+    <button class="theory-tab" onclick="showTab('t-types')">Типы алгоритмов</button>
+    <button class="theory-tab" onclick="showTab('t-layers')">Нейронные слои</button>
+    <button class="theory-tab" onclick="showTab('t-seg')">Сегментация</button>
+    <button class="theory-tab" onclick="showTab('t-task')">Задание</button>
+  </div>
+
+  <div class="theory-panel active" id="t-iris">
+    <div class="theory-block">
+      <h3>Что такое МО-распознавание радужной оболочки?</h3>
+      <p>Машинное обучение (МО) — это подход, при котором компьютер <em>автоматически</em> извлекает паттерны из данных, а не следует жёстко прописанным правилам. Применительно к радужке: система обучается распознавать уникальные биометрические признаки каждого человека на тысячах примеров изображений.</p>
+      <p>В отличие от обычного программирования, где разработчик пишет «если пятно в позиции X — это человек A», МО-модель сама учится, что важно, а что нет.</p>
+    </div>
+    <div class="iris-pipeline">
+      <div class="pipe-step"><div class="pipe-icon">📷</div><div class="pipe-title">ЗАХВАТ</div><div class="pipe-sub">ИК-камера снимает глаз при 850 нм</div><div class="pipe-arrow">→</div></div>
+      <div class="pipe-step"><div class="pipe-icon">✂️</div><div class="pipe-title">СЕГМЕНТАЦИЯ</div><div class="pipe-sub">Выделение границ зрачка и лимба</div><div class="pipe-arrow">→</div></div>
+      <div class="pipe-step"><div class="pipe-icon">📐</div><div class="pipe-title">НОРМАЛИЗАЦИЯ</div><div class="pipe-sub">Rubber sheet model 64×512</div><div class="pipe-arrow">→</div></div>
+      <div class="pipe-step"><div class="pipe-icon">🔢</div><div class="pipe-title">КОДИРОВАНИЕ</div><div class="pipe-sub">Gabor-фильтры → IrisCode 256 байт</div><div class="pipe-arrow">→</div></div>
+      <div class="pipe-step"><div class="pipe-icon">🎯</div><div class="pipe-title">РЕШЕНИЕ</div><div class="pipe-sub">HD &lt; 0.32 — совпадение</div></div>
+    </div>
+    <div class="theory-block gold">
+      <h3>Почему радужка — идеальный объект для МО?</h3>
+      <p><strong style="color:#fff">Высокая размерность признаков.</strong> Радужная оболочка содержит ~249 степеней свободы — это в 3 раза больше, чем отпечаток пальца.</p>
+      <p><strong style="color:#fff">Стабильность.</strong> Паттерн не меняется с 18 месяцев жизни. Модель, обученная сегодня, будет работать через 50 лет.</p>
+      <p><strong style="color:#fff">Бесконтактность.</strong> Снимок делается на расстоянии до 1 метра.</p>
+    </div>
+    <div class="theory-block">
+      <h3>Три этапа машинного обучения для биометрии</h3>
+      <p><strong style="color:#fff">1. Обучение (Training).</strong> Модель видит тысячи пар «изображение → метка персоны» и настраивает свои параметры, минимизируя ошибку классификации.</p>
+      <p><strong style="color:#fff">2. Валидация (Validation).</strong> На отложенной выборке проверяется, не переобучилась ли модель. Следим за val_loss и val_accuracy.</p>
+      <p><strong style="color:#fff">3. Инференс (Inference).</strong> Готовая модель принимает новый снимок и выдаёт вектор вероятностей для каждого класса (персоны).</p>
+    </div>
+  </div>
+
+  <div class="theory-panel" id="t-compare">
+    <div class="theory-block"><h3>Два подхода к распознаванию радужки</h3><p>Исторически сложились два принципиально разных пути: <strong style="color:var(--gold)">традиционные методы МО</strong> и <strong style="color:var(--cyan)">нейросетевые методы</strong>.</p></div>
+    <div class="compare-grid">
+      <div class="compare-col trad"><h3>Традиционные методы МО</h3><div class="subtitle">CLASSIC MACHINE LEARNING</div><p style="font-size:.78rem;line-height:1.7;color:var(--text)">Инженер вручную разрабатывает дескрипторы: Gabor-фильтры, LBP, SIFT, HOG. Затем классические алгоритмы принимают решение.</p><div class="pros-cons"><h4 class="pros">ПЛЮСЫ</h4><ul><li class="pros-item">Интерпретируемость решений</li><li class="pros-item">Малое количество обучающих данных</li><li class="pros-item">Быстрый инференс, слабое железо</li><li class="pros-item">Хорошо изучены и стабильны</li></ul><h4 class="cons">МИНУСЫ</h4><ul><li class="cons-item">Признаки придумывает человек</li><li class="cons-item">Потолок точности ~97–98%</li><li class="cons-item">Плохо справляются с вариациями</li></ul></div></div>
+      <div class="compare-col neural"><h3>Нейросетевые методы</h3><div class="subtitle">DEEP LEARNING / CNN</div><p style="font-size:.78rem;line-height:1.7;color:var(--text)">CNN сами учатся, какие признаки важны. ResNet, EfficientNet, ViT показывают state-of-the-art результаты.</p><div class="pros-cons"><h4 class="pros">ПЛЮСЫ</h4><ul><li class="pros-item">Автоматическое извлечение признаков</li><li class="pros-item">Точность 99.9%+ на крупных датасетах</li><li class="pros-item">Устойчивость к шуму и освещению</li></ul><h4 class="cons">МИНУСЫ</h4><ul><li class="cons-item">Нужны тысячи размеченных образцов</li><li class="cons-item">«Чёрный ящик»</li><li class="cons-item">Требуют GPU для обучения</li></ul></div></div>
+    </div>
+    <div class="vs-badge">— СРАВНИТЕЛЬНАЯ ТАБЛИЦА —</div>
+    <table class="diff-table"><thead><tr><th>Критерий</th><th>Традиционные методы</th><th>Нейросети (CNN)</th></tr></thead><tbody>
+      <tr><td>Извлечение признаков</td><td class="trad-val">Ручное (Gabor, LBP)</td><td class="nn-val">Автоматическое</td></tr>
+      <tr><td>Объём данных</td><td class="trad-val">50–500 образцов</td><td class="nn-val">5 000–500 000+</td></tr>
+      <tr><td>Точность (top-1)</td><td class="trad-val">95–98%</td><td class="nn-val">99–99.9%</td></tr>
+      <tr><td>Время обучения</td><td class="trad-val">Минуты</td><td class="nn-val">Часы – дни (GPU)</td></tr>
+      <tr><td>Интерпретируемость</td><td class="trad-val">Высокая</td><td class="nn-val">Низкая (XAI нужен)</td></tr>
+    </tbody></table>
+  </div>
+
+  <div class="theory-panel" id="t-types">
+    <div class="theory-block"><h3>Классификация методов распознавания радужки</h3><p>Несколько групп алгоритмов, разделённых по принципу работы.</p></div>
+    <div style="margin-bottom:16px;font-size:.7rem;letter-spacing:2px;color:var(--gold)">— ТРАДИЦИОННЫЕ МЕТОДЫ —</div>
+    <div class="types-grid">
+      <div class="type-card tc-trad"><div class="tc-badge">АЛГОРИТМ DAUGMAN</div><h3>IrisCode + расстояние Хэмминга</h3><p>Классика 1993 года. 2D Gabor-фильтры выделяют фазовую информацию в 8 ориентациях. Результат — 2048 бит (IrisCode). HD &lt; 0.32 — совпадение.</p><div class="use-case">Применяется в: <span>аэропортах ОАЭ, пограничный контроль</span></div></div>
+      <div class="type-card tc-trad"><div class="tc-badge">SVM</div><h3>Метод опорных векторов</h3><p>Строит гиперплоскость максимального зазора. Признаки — LBP гистограммы, HOG дескрипторы. Хорошо работает до 100 персон.</p><div class="use-case">Применяется в: <span>корпоративный СКУД</span></div></div>
+    </div>
+    <div style="margin:24px 0 16px;font-size:.7rem;letter-spacing:2px;color:var(--cyan)">— НЕЙРОСЕТЕВЫЕ МЕТОДЫ —</div>
+    <div class="types-grid">
+      <div class="type-card tc-nn"><div class="tc-badge">CNN — СВЕРТОЧНЫЕ СЕТИ</div><h3>ResNet / VGG / MobileNet</h3><p>Иерархически извлекают признаки: края → паттерны → семантика. ResNet-50 достигает &gt;99% на CASIA-Iris.</p><div class="use-case">Применяется в: <span>смартфоны (Samsung, Apple), банки</span></div></div>
+      <div class="type-card tc-nn"><div class="tc-badge">METRIC LEARNING</div><h3>ArcFace / CosFace</h3><p>Обучают так, чтобы эмбеддинги одного человека были близки. Угловые потери (angular margin loss). Верификация по единственному снимку.</p><div class="use-case">Применяется в: <span>паспортный контроль, банковский KYC</span></div></div>
+    </div>
+  </div>
+
+  <div class="theory-panel" id="t-layers">
+    <div class="theory-block"><h3>Архитектура нейронной сети для радужки</h3><p>Нейронная сеть — многоуровневая система функций, каждая из которых трансформирует входные данные.</p></div>
+    <div class="arch-flow">
+      <div class="arch-box highlight"><div class="ab-name">INPUT</div><div class="ab-size">64×512×1</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">CONV2D</div><div class="ab-size">32 фильтра</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">CONV2D</div><div class="ab-size">64 фильтра</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">MAXPOOL</div><div class="ab-size">2×2</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">CONV2D</div><div class="ab-size">128 фильтров</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">FLATTEN</div><div class="ab-size">→ вектор</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">DENSE</div><div class="ab-size">512</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box"><div class="ab-name">DROPOUT</div><div class="ab-size">0.5</div></div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-box highlight"><div class="ab-name">OUTPUT</div><div class="ab-size">Softmax</div></div>
+    </div>
+    <div class="layers-wrap">
+      <div class="layer-row"><div class="layer-visual">🔍</div><div class="layer-info"><div class="layer-tag">СЛОЙ 2–4</div><h4>Сверточные слои (Convolutional Layers)</h4><p>Ядро свертки 3×3 скользит по изображению. Каждый фильтр ищет конкретный паттерн: первые слои — края, крипты; глубокие — сложные текстуры радужки. Активация ReLU: max(0, x).</p><div class="layer-formula">Conv2D(filters=64, kernel=3×3, activation='relu', padding='same')</div></div></div>
+      <div class="layer-row"><div class="layer-visual">📉</div><div class="layer-info"><div class="layer-tag">СЛОЙ 5</div><h4>MaxPooling2D</h4><p>Уменьшает пространственные размеры вдвое, выбирая максимум в окне 2×2. Инвариантность к сдвигам, снижение числа параметров.</p><div class="layer-formula">MaxPooling2D(pool_size=2×2) → размер уменьшается в 4 раза</div></div></div>
+      <div class="layer-row"><div class="layer-visual">🎲</div><div class="layer-info"><div class="layer-tag">СЛОЙ 8</div><h4>Dropout (регуляризация)</h4><p>Случайно «выключает» 50% нейронов на каждом шаге. Предотвращает переобучение (overfitting). При инференсе отключается.</p><div class="layer-formula">Dropout(rate=0.5) — во время обучения; при тестировании rate=0</div></div></div>
+      <div class="layer-row"><div class="layer-visual">📊</div><div class="layer-info"><div class="layer-tag">СЛОЙ 9 (ВЫХОДНОЙ)</div><h4>Softmax</h4><p>N нейронов (N = количество персон). Softmax: σ(z_i) = exp(z_i) / Σexp(z_j). Сумма всех вероятностей = 1.</p><div class="layer-formula">Dense(N, activation='softmax') → вектор вероятностей [0, 1]^N</div></div></div>
+    </div>
+  </div>
+
+  <div class="theory-panel" id="t-seg">
+    <div class="theory-block"><h3>Сегментация радужной оболочки</h3><p>Прежде чем применять МО, необходимо точно выделить радужку из изображения глаза.</p></div>
+    <div class="seg-steps">
+      <div class="seg-step"><div class="step-num">01</div><div class="seg-visual">📷</div><h4>Захват изображения</h4><p>ИК-камера 850 нм. Зрачок тёмный, радужка светлая. Минимум 640×480 пикселей</p></div>
+      <div class="seg-step"><div class="step-num">02</div><div class="seg-visual">⭕</div><h4>Нахождение зрачка</h4><p>Адаптивная бинаризация + алгоритм Хафа. Альтернатива: U-Net CNN сегментирует попиксельно</p></div>
+      <div class="seg-step"><div class="step-num">03</div><div class="seg-visual">🔵</div><h4>Нахождение лимба</h4><p>Детектор краёв Canny + эллипс Хафа. Радужка — не идеальный круг</p></div>
+      <div class="seg-step"><div class="step-num">04</div><div class="seg-visual">🚫</div><h4>Маскирование помех</h4><p>Удаление ресниц, бликов, отражений. Зашумлённые области помечаются маской</p></div>
+      <div class="seg-step"><div class="step-num">05</div><div class="seg-visual">📐</div><h4>Нормализация Daugman</h4><p>Rubber sheet model: кольцо → прямоугольник 64×512. Устраняет изменения размера зрачка</p></div>
+      <div class="seg-step"><div class="step-num">06</div><div class="seg-visual">✅</div><h4>Контроль качества</h4><p>IQA-метрики. Если &lt;50% радужки видно — снимок отклоняется</p></div>
+    </div>
+    <table class="seg-table"><thead><tr><th>Метод</th><th>Точность (IoU)</th><th>Скорость</th><th>Когда применять</th></tr></thead><tbody>
+      <tr><td>Хаф + Canny</td><td><span class="tag medium">85–91%</span></td><td><span class="tag good">&lt;10 мс</span></td><td>Встраиваемые системы</td></tr>
+      <tr><td>U-Net (CNN)</td><td><span class="tag good">95–97%</span></td><td><span class="tag medium">20–50 мс</span></td><td>Сложные условия</td></tr>
+      <tr><td>SegNet / DeepLab v3+</td><td><span class="tag good">96–98%</span></td><td><span class="tag medium">30–80 мс</span></td><td>Максимальная точность</td></tr>
+    </tbody></table>
+  </div>
+
+  <div class="theory-panel" id="t-task">
+    <div class="task-box">
+      <h3>🎯 Практическое задание: спроектируй пайплайн распознавания</h3>
+      <p>Представь систему контроля доступа для офиса на 200 сотрудников.</p>
+      <div class="task-steps">
+        <div class="task-step"><div class="task-step-num">1</div><div class="task-step-text"><strong>Выбор метода.</strong> Daugman + SVM или CNN + ArcFace? Обоснуй: 200 персон × 10 снимков = 2000 образцов.</div></div>
+        <div class="task-step"><div class="task-step-num">2</div><div class="task-step-text"><strong>Сегментация.</strong> Алгоритм для офисной камеры. Как обрабатывать очки и контактные линзы?</div></div>
+        <div class="task-step"><div class="task-step-num">3</div><div class="task-step-text"><strong>Архитектура нейросети.</strong> Сколько сверточных слоёв? Нужен ли Dropout? Почему Softmax, а не Sigmoid?</div></div>
+        <div class="task-step"><div class="task-step-num">4</div><div class="task-step-text"><strong>Метрики.</strong> Чем FAR отличается от FRR? Что критичнее для безопасности?</div></div>
+        <div class="task-step"><div class="task-step-num">5</div><div class="task-step-text"><strong>Liveness Detection.</strong> Как модель определит, что перед камерой живой глаз, а не фото?</div></div>
+      </div>
+    </div>
+    <div class="quiz-task">
+      <h4>📝 ПРОВЕРЬ ЗНАНИЯ — МИНИ-ТЕСТ</h4>
+      <div class="quiz-score-bar"><span>СЧЁТ:</span><span class="q-score-num" id="quizScore">0 / 5</span><span style="margin-left:auto;font-size:.65rem;color:var(--text)">Нажми на вариант ответа</span></div>
+      <div id="quizQuestions">
+        <div class="q-item" data-q="0"><p><strong style="color:#fff">Вопрос 1.</strong> Какой алгоритм впервые предложил использовать Gabor-фильтры и расстояние Хэмминга?</p><div class="q-options"><button class="q-opt" onclick="answerQ(0,0,'wrong')">A) LeCun (1998) — LeNet</button><button class="q-opt" onclick="answerQ(0,1,'correct')">B) Daugman (1993) — IrisCode</button><button class="q-opt" onclick="answerQ(0,2,'wrong')">C) Viola-Jones (2001)</button><button class="q-opt" onclick="answerQ(0,3,'wrong')">D) Lowe (1999) — SIFT</button></div><div class="q-feedback" id="qf0"></div></div>
+        <div class="q-item" data-q="1"><p><strong style="color:#fff">Вопрос 2.</strong> Что делает слой MaxPooling2D?</p><div class="q-options"><button class="q-opt" onclick="answerQ(1,0,'wrong')">A) Добавляет новые признаки</button><button class="q-opt" onclick="answerQ(1,1,'wrong')">B) Нормализует пиксели до [0, 1]</button><button class="q-opt" onclick="answerQ(1,2,'correct')">C) Уменьшает пространственный размер, сохраняя сильные активации</button><button class="q-opt" onclick="answerQ(1,3,'wrong')">D) Случайно обнуляет нейроны</button></div><div class="q-feedback" id="qf1"></div></div>
+        <div class="q-item" data-q="2"><p><strong style="color:#fff">Вопрос 3.</strong> Почему традиционные методы лучше нейросетей при малом числе данных?</p><div class="q-options"><button class="q-opt" onclick="answerQ(2,0,'wrong')">A) Они точнее на любых данных</button><button class="q-opt" onclick="answerQ(2,1,'correct')">B) Меньше параметров — меньше риск переобучения</button><button class="q-opt" onclick="answerQ(2,2,'wrong')">C) Они автоматически извлекают признаки</button><button class="q-opt" onclick="answerQ(2,3,'wrong')">D) Они работают только с изображениями</button></div><div class="q-feedback" id="qf2"></div></div>
+        <div class="q-item" data-q="3"><p><strong style="color:#fff">Вопрос 4.</strong> Что такое «rubber sheet model»?</p><div class="q-options"><button class="q-opt" onclick="answerQ(3,0,'wrong')">A) Алгоритм обнаружения подделки</button><button class="q-opt" onclick="answerQ(3,1,'wrong')">B) Метод 3D-реконструкции глаза</button><button class="q-opt" onclick="answerQ(3,2,'wrong')">C) Гибкая архитектура нейросети</button><button class="q-opt" onclick="answerQ(3,3,'correct')">D) Преобразование кольца радужки в прямоугольник 64×512</button></div><div class="q-feedback" id="qf3"></div></div>
+        <div class="q-item" data-q="4"><p><strong style="color:#fff">Вопрос 5.</strong> Функция активации выходного слоя для N классов?</p><div class="q-options"><button class="q-opt" onclick="answerQ(4,0,'wrong')">A) ReLU</button><button class="q-opt" onclick="answerQ(4,1,'wrong')">B) Sigmoid</button><button class="q-opt" onclick="answerQ(4,2,'correct')">C) Softmax — exp(zᵢ) / Σ exp(zⱼ)</button><button class="q-opt" onclick="answerQ(4,3,'wrong')">D) Tanh</button></div><div class="q-feedback" id="qf4"></div></div>
+      </div>
+      <button class="reset-btn" onclick="resetQuiz()">↺ ПРОЙТИ ТЕСТ ЗАНОВО</button>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════ SECTION 3 — ОБУЧЕНИЕ ════════════ -->
+<section id="training">
+  <div class="section-header">
+    <div class="badge">03 / МАШИННОЕ ОБУЧЕНИЕ</div>
+    <h2>Обучение модели<br>распознавания</h2>
+    <p>Выберите знаменитостей для обучения. Модель изучит характерные признаки радужной оболочки каждого человека.</p>
+  </div>
+  <div class="celeb-grid" id="celebGrid"></div>
+  <div class="network-viz">
+    <h4 style="font-family:'Syne',sans-serif;font-size:.85rem;color:#fff;letter-spacing:1px;margin-bottom:20px">АРХИТЕКТУРА НЕЙРОННОЙ СЕТИ</h4>
+    <div class="nn-canvas" id="nnCanvas">
+      <div class="nn-layer"><div class="nn-node" id="n-i1"></div><div class="nn-node" id="n-i2"></div><div class="nn-node" id="n-i3"></div><div class="nn-label">INPUT<br>IrisCode</div></div>
+      <div class="nn-layer"><div class="nn-node mid" id="n-h1"></div><div class="nn-node mid" id="n-h2"></div><div class="nn-node mid" id="n-h3"></div><div class="nn-node mid" id="n-h4"></div><div class="nn-label">DENSE<br>128</div></div>
+      <div class="nn-layer"><div class="nn-node mid" id="n-h5"></div><div class="nn-node mid" id="n-h6"></div><div class="nn-node mid" id="n-h7"></div><div class="nn-label">DENSE<br>64</div></div>
+      <div class="nn-layer"><div class="nn-node" id="n-o1"></div><div class="nn-node" id="n-o2"></div><div class="nn-label">OUTPUT<br>Классы</div></div>
+    </div>
+  </div>
+  <div class="training-panel">
+    <div class="train-card"><h4>ПРОГРЕСС ОБУЧЕНИЯ</h4>
+      <div class="epoch-row">
+        <div class="epoch-item"><div class="epoch-label"><span>Эпоха 1/10</span><span id="ep1v">0%</span></div><div class="epoch-bar"><div class="epoch-fill" id="ep1"></div></div></div>
+        <div class="epoch-item"><div class="epoch-label"><span>Эпоха 5/10</span><span id="ep2v">0%</span></div><div class="epoch-bar"><div class="epoch-fill" id="ep2"></div></div></div>
+        <div class="epoch-item"><div class="epoch-label"><span>Эпоха 10/10</span><span id="ep3v">0%</span></div><div class="epoch-bar"><div class="epoch-fill" id="ep3"></div></div></div>
+        <div class="epoch-item"><div class="epoch-label"><span>Потери (loss)</span><span id="ep4v">—</span></div><div class="epoch-bar"><div class="epoch-fill" id="ep4" style="background:linear-gradient(90deg,var(--red),var(--gold))"></div></div></div>
+      </div>
+    </div>
+    <div class="train-card"><h4>ЛОГ ОБУЧЕНИЯ</h4><div class="train-log" id="trainLog"><div class="log-line">// Выберите знаменитостей и нажмите «Обучить»</div><div class="log-line">// Минимум 2 персоны</div></div></div>
+  </div>
+  <div class="accuracy-display">
+    <div class="acc-num" id="accNum">0%</div>
+    <div class="acc-bar-wrap"><div class="acc-label">ТОЧНОСТЬ МОДЕЛИ (VALIDATION ACCURACY)</div><div class="acc-bar"><div class="acc-fill" id="accFill"></div></div></div>
+  </div>
+  <button class="train-btn" id="trainBtn" onclick="startTraining()" style="margin-top:20px">▶ НАЧАТЬ ОБУЧЕНИЕ МОДЕЛИ</button>
+  <div class="footnote">Выберите от 2 до 6 знаменитостей. Обучение занимает ~15 секунд.</div>
+</section>
+
+<!-- ════════════ SECTION 4 — ТЕСТ ════════════ -->
+<section id="test">
+  <div class="section-header">
+    <div class="badge green">04 / ТЕСТИРОВАНИЕ МО</div>
+    <h2>Модель определяет<br>владельца глаза</h2>
+    <p>Обученная модель видит только фрагмент радужной оболочки — и определяет, кому из знаменитостей она принадлежит.</p>
+  </div>
+  <div class="score-bar"><span class="score-label">ПРАВИЛЬНЫХ ОТВЕТОВ МО:</span><span class="score-num" id="scoreDisplay">0 / 0</span><span class="score-label" style="margin-left:auto">РАУНДЫ:</span><span class="score-num" id="roundDisplay">0</span></div>
+  <div id="testContent">
+    <div class="locked-msg" id="lockedMsg"><div class="icon">🔒</div><h3>Сначала обучите модель</h3><p>Перейдите в раздел «Обучение» и запустите тренировку.</p></div>
+    <div id="quizArea" style="display:none">
+      <div class="quiz-wrap">
+        <div class="eye-question"><h4>ЧЕЙ ЭТО ГЛАЗ? — РАУНД <span id="roundNum">1</span></h4><img class="question-img" id="questionImg" src="" alt="eye"><div class="model-thinking" id="thinkText"></div></div>
+        <div class="choices-panel"><h4>ВАРИАНТЫ ОТВЕТА МОДЕЛИ</h4><div class="choices-grid" id="choicesGrid"></div><div class="result-box" id="resultBox"><div class="result-emoji" id="resultEmoji"></div><div class="result-text" id="resultText"></div><div class="result-sub" id="resultSub"></div></div><button class="next-btn" id="nextBtn" onclick="nextRound()">СЛЕДУЮЩИЙ РАУНД →</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════ SECTION 5 — ЖИВОЙ ДАТАСЕТ ════════════ -->
+<section id="live">
+  <div class="section-header">
+    <div class="badge" style="color:var(--purple);border-color:rgba(189,142,255,.3)">05 / LIVE RECOGNITION</div>
+    <h2>Создай свой<br><span style="color:var(--purple)">живой датасет</span></h2>
+    <p>Зарегистрируй до 5 человек через камеру, обучи нейросеть прямо в браузере на TensorFlow.js и проверь распознавание в реальном времени. Данные никуда не уходят.</p>
+  </div>
+
+  <!-- Pipeline bar -->
+  <div class="s5-pipeline">
+    <div class="s5-step s5-active" id="s5pipe0"><div class="sn">01</div><div class="st">РЕГИСТРАЦИЯ</div><div class="ss">Снимки через камеру</div></div>
+    <div class="s5-step" id="s5pipe1"><div class="sn">02</div><div class="st">ОБУЧЕНИЕ</div><div class="ss">TensorFlow.js CNN</div></div>
+    <div class="s5-step" id="s5pipe2"><div class="sn">03</div><div class="st">РАСПОЗНАВАНИЕ</div><div class="ss">Реальное время</div></div>
+  </div>
+
+  <!-- ── PANEL 0: REGISTRATION ── -->
+  <div class="s5-panel s5-visible" id="s5p0">
+
+    <div class="s5-infobar">
+      <span class="ii">🎯</span>
+      <p>Добавь людей (до 5), выбери режим съёмки, затем для каждого сделай <strong>5 снимков</strong>. Данные хранятся только в браузере и нигде не сохраняются.</p>
+    </div>
+
+    <!-- Mode toggle -->
+    <div style="margin-bottom:20px">
+      <div style="font-size:.62rem;letter-spacing:2px;color:var(--text);margin-bottom:10px">РЕЖИМ СЪЁМКИ</div>
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="modeEyeBtn" onclick="setMode('eye')">👁 ТОЛЬКО ГЛАЗ</button>
+        <button class="mode-btn" id="modeFaceBtn" onclick="setMode('face')">🧑 ЛИЦО ЦЕЛИКОМ</button>
+      </div>
+      <div style="font-size:.62rem;color:#2a4a5a;margin-top:6px" id="modeHint">
+        Глаз: кроп центральной части кадра — ближе к реальной биометрии
+      </div>
+    </div>
+
+    <div class="s5-grid">
+      <!-- Camera -->
+      <div class="s5-cam-box">
+        <h3>📷 КАМЕРА</h3>
+        <div class="s5-status">
+          <div class="s5-dot" id="s5dot"></div>
+          <span id="s5statusTxt">Камера не запущена</span>
+        </div>
+        <div class="s5-cam-wrap">
+          <video id="s5video" autoplay muted playsinline></video>
+          <div class="s5-overlay" id="s5overlay"><div class="oi">📷</div><div>Нажмите «Запустить камеру»</div></div>
+          <!-- Guides (toggled by mode) -->
+          <div id="s5eyeguide" style="display:none">
+            <div class="s5-eye-guide"><div class="s5-scanline"></div><div class="s5-corners"><span class="c-tl"></span><span class="c-tr"></span><span class="c-bl"></span><span class="c-br"></span></div></div>
+          </div>
+          <div id="s5faceguide" style="display:none">
+            <div class="s5-face-guide"><div class="s5-scanline"></div></div>
+          </div>
+        </div>
+        <button class="s5-btn purple" id="s5startBtn" onclick="s5StartCam()">▶ ЗАПУСТИТЬ КАМЕРУ</button>
+        <button class="s5-btn cyan" id="s5captureBtn" onclick="s5Capture()" disabled>📸 СДЕЛАТЬ СНИМОК</button>
+        <div class="s5-strip" id="s5strip"></div>
+        <div class="s5-hint" id="s5captureHint">Сначала <span>выберите человека</span> из списка</div>
+      </div>
+
+      <!-- Persons -->
+      <div class="s5-persons">
+        <h3>👥 УЧАСТНИКИ</h3>
+        <div class="s5-name-row">
+          <input class="s5-name-inp" id="s5nameInp" placeholder="Имя..." maxlength="20">
+          <button class="s5-add-btn" onclick="s5AddPerson()">+ ДОБАВИТЬ</button>
+        </div>
+        <div id="s5nameErr" style="font-size:.62rem;color:var(--red);margin-bottom:8px;display:none"></div>
+
+        <div class="s5-hint" id="s5shootHint">Выберите человека, затем сделайте <span>5 снимков</span>. Нужно минимум <span>2 человека</span>.</div>
+
+        <div class="s5-person-list" id="s5personList">
+          <div style="font-size:.68rem;color:#2a4a5a;text-align:center;padding:18px">Добавьте участников выше</div>
+        </div>
+
+        <div style="font-size:.62rem;letter-spacing:2px;color:var(--text);margin-bottom:8px;margin-top:14px">ПРОГРЕСС ДАТАСЕТА</div>
+        <div class="s5-ds-status" id="s5dsStatus"></div>
+
+        <button class="s5-btn cyan" id="s5proceedBtn" onclick="s5GoTrain()" disabled style="margin-top:8px">▶ ПЕРЕЙТИ К ОБУЧЕНИЮ →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── PANEL 1: TRAINING ── -->
+  <div class="s5-panel" id="s5p1">
+    <div class="s5-infobar">
+      <span class="ii">🧠</span>
+      <p>TensorFlow.js обучит <strong>CNN</strong> прямо в браузере через WebGL. 3 свёрточных слоя + Dense + Dropout. Обычно <strong>15–40 секунд</strong>.</p>
+    </div>
+    <div class="s5-train-grid">
+      <div class="s5-train-card">
+        <h3>⚙️ ПАРАМЕТРЫ ОБУЧЕНИЯ</h3>
+        <div class="s5-ds-preview" id="s5dsPreview"></div>
+        <div class="s5-params">
+          <div class="s5-param"><div class="pl">ЭПОХИ</div><div class="pv">30</div></div>
+          <div class="s5-param"><div class="pl">БАТЧ</div><div class="pv">8</div></div>
+          <div class="s5-param"><div class="pl">LR</div><div class="pv">0.001</div></div>
+          <div class="s5-param"><div class="pl">КЛАССОВ</div><div class="pv" id="s5tpClasses">—</div></div>
+        </div>
+        <div class="s5-ep-progress">
+          <div class="s5-ep-row"><div class="s5-ep-lbl">Эпоха</div><div class="s5-ep-bar"><div class="s5-ep-fill" id="s5epFill"></div></div><div class="s5-ep-val" id="s5epVal">0/30</div></div>
+          <div class="s5-ep-row"><div class="s5-ep-lbl">Loss</div><div class="s5-ep-bar"><div class="s5-ep-fill" id="s5lossFill" style="background:linear-gradient(90deg,var(--red),var(--gold))"></div></div><div class="s5-ep-val" id="s5lossVal">—</div></div>
+          <div class="s5-ep-row"><div class="s5-ep-lbl">Accuracy</div><div class="s5-ep-bar"><div class="s5-ep-fill" id="s5accFill"></div></div><div class="s5-ep-val" id="s5accVal">—</div></div>
+        </div>
+        <div class="s5-metrics">
+          <div class="s5-metric"><div class="ml">ТОЧНОСТЬ</div><div class="mv" id="s5mAcc">—</div></div>
+          <div class="s5-metric"><div class="ml">LOSS</div><div class="mv" id="s5mLoss">—</div></div>
+          <div class="s5-metric"><div class="ml">СНИМКОВ</div><div class="mv" id="s5mSamples">—</div></div>
+        </div>
+        <button class="s5-btn gold" id="s5trainBtn" onclick="s5Train()" style="margin-top:16px">▶ ЗАПУСТИТЬ ОБУЧЕНИЕ</button>
+      </div>
+      <div class="s5-log-card">
+        <h3>📋 ЛОГ</h3>
+        <div class="s5-log" id="s5log">
+          <span class="ll">// Готов к обучению</span>
+          <span class="ll">// TensorFlow.js: <span id="s5tfver">загрузка...</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── PANEL 2: RECOGNITION ── -->
+  <div class="s5-panel" id="s5p2">
+    <div class="s5-infobar">
+      <span class="ii">🔍</span>
+      <p>Модель анализирует снимок с камеры и выдаёт вероятности для каждого зарегистрированного человека. Нажми кнопку — <strong>модель определит, чей это глаз</strong>.</p>
+    </div>
+    <div class="s5-recog-grid">
+      <div class="s5-cam-box">
+        <h3>🔴 РАСПОЗНАВАНИЕ</h3>
+        <div class="s5-status">
+          <div class="s5-dot" id="s5rdot"></div>
+          <span id="s5rstatusTxt">Камера не запущена</span>
+        </div>
+        <div class="s5-cam-wrap">
+          <video id="s5video2" autoplay muted playsinline></video>
+          <div class="s5-overlay" id="s5roverlay"><div class="oi">👁️</div><div>Нажмите «Запустить камеру»</div></div>
+          <div id="s5reyeguide" style="display:none">
+            <div class="s5-eye-guide"><div class="s5-scanline"></div><div class="s5-corners"><span class="c-tl"></span><span class="c-tr"></span><span class="c-bl"></span><span class="c-br"></span></div></div>
+          </div>
+          <div id="s5rfaceguide" style="display:none">
+            <div class="s5-face-guide"><div class="s5-scanline"></div></div>
+          </div>
+        </div>
+        <button class="s5-btn purple" id="s5rstartBtn" onclick="s5StartRecogCam()">▶ ЗАПУСТИТЬ КАМЕРУ</button>
+        <button class="s5-btn cyan" id="s5recognizeBtn" onclick="s5Recognize()" disabled>🔍 РАСПОЗНАТЬ</button>
+        <div style="font-size:.62rem;color:#2a4a5a;margin-top:8px;line-height:1.6" id="s5recogModeHint"></div>
+      </div>
+      <div class="s5-result-panel">
+        <h3>📊 РЕЗУЛЬТАТ</h3>
+        <div class="s5-id-box" id="s5idBox">
+          <div class="s5-id-icon">👁️</div>
+          <div class="s5-id-name" id="s5idName">Ожидание...</div>
+          <div class="s5-id-conf" id="s5idConf"></div>
+          <div class="s5-id-tag wait" id="s5idTag">ГОТОВ</div>
+          <div class="s5-thinking" id="s5thinking"></div>
+        </div>
+        <div style="font-size:.62rem;letter-spacing:2px;color:var(--text);margin-bottom:8px">ВЕРОЯТНОСТИ</div>
+        <div class="s5-prob-bars" id="s5probBars"></div>
+        <div style="font-size:.62rem;letter-spacing:2px;color:var(--text);margin:12px 0 8px">ИСТОРИЯ</div>
+        <div class="s5-hist" id="s5hist">
+          <div style="font-size:.62rem;color:#2a4a5a;text-align:center;padding:12px">Нажмите «Распознать» для первого результата</div>
+        </div>
+      </div>
+    </div>
+    <button class="s5-reset-btn" onclick="s5Reset()">↺ СБРОСИТЬ ВСЁ И НАЧАТЬ ЗАНОВО</button>
+  </div>
+
+</section>
+
+<!-- ════════════════════════════════════════════
+  SCRIPTS
+════════════════════════════════════════════ -->
+<script>
+// ════════════════════════════
+//  SECTIONS 1-4 (original code)
+// ════════════════════════════
+const CELEBS = [
+  {id:'ronaldo',name:'Криштиану Роналду',role:'Футболист',face:'ir/ron.jpeg',eye:'ir/ron1.jpeg'},
+  {id:'messi',name:'Лионель Месси',role:'Футболист',face:'ir/messi.jpeg',eye:'ir/messi1.jpeg'},
+  {id:'beyonce',name:'Бейонсе',role:'Певица',face:'ir/bb.jpeg',eye:'ir/bb1.jpeg'},
+  {id:'dicaprio',name:'Леонардо ДиКаприо',role:'Актёр',face:'ir/d.jpeg',eye:'ir/d1.jpeg'},
+  {id:'taylor',name:'Тейлор Свифт',role:'Певица',face:'ir/t.jpeg',eye:'ir/t1.jpeg'},
+  {id:'obama',name:'Барак Обама',role:'Политик',face:'ir/b.jpeg',eye:'ir/b1.jpeg'}
+];
+const EYE_IMAGES = ['ir/ron2.jpeg','ir/messi2.jpeg','ir/bb2.jpeg','ir/d2.jpeg','ir/t2.jpeg','ir/b2.jpeg'];
+
+let selected = new Set(), trainedCelebs = [], trained = false;
+let score = 0, rounds = 0, currentAnswer = null, answered = false;
+let quizAnswers = [null,null,null,null,null], quizCorrect = 0;
+const correctAnswers = [1,2,1,3,2];
+const feedbacks = [
+  ['❌ LeNet — свёрточная сеть для цифр.','✅ Джон Дотман, 1993 год, IrisCode.','❌ Viola-Jones — детектор лиц.','❌ SIFT — дескриптор ключевых точек.'],
+  ['❌ MaxPooling уменьшает, а не увеличивает.','❌ Это делает Batch Normalization.','✅ Верно! Максимум в окне 2×2, размер вдвое меньше.','❌ Это Dropout, а не MaxPooling.'],
+  ['❌ Нейросети точнее на больших данных.','✅ У SVM меньше параметров — меньше риск переобучения.','❌ Автовыбор признаков — преимущество нейросетей.','❌ Оба работают с изображениями.'],
+  ['❌ Нет, rubber sheet — математическое преобразование.','❌ Нет, не 3D-метод.','❌ Не связано с архитектурой сети.','✅ Верно! Разворачивает кольцо радужки в прямоугольник 64×512.'],
+  ['❌ ReLU — для скрытых слоёв.','❌ Sigmoid — для бинарной классификации.','✅ Softmax нормирует logits в вероятности суммой = 1.','❌ Tanh — для RNN.']
+];
+
+function init(){ renderCelebs(); }
+
+function navScroll(id, idx, e){
+  document.getElementById(id).scrollIntoView({behavior:'smooth'});
+  document.querySelectorAll('.nav-link').forEach((l,i)=>l.classList.toggle('active',i===idx));
+}
+
+function showTab(id){
+  document.querySelectorAll('.theory-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.theory-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  event.target.classList.add('active');
+}
+
+function answerQ(q,opt,type){
+  if(quizAnswers[q]!==null)return;
+  quizAnswers[q]=opt;
+  const item=document.querySelector(`[data-q="${q}"]`);
+  const btns=item.querySelectorAll('.q-opt');
+  const fb=document.getElementById('qf'+q);
+  const correct=correctAnswers[q];
+  btns.forEach((b,i)=>{b.disabled=true;if(i===correct)b.classList.add('correct');else if(i===opt&&opt!==correct)b.classList.add('wrong');});
+  if(type==='correct')quizCorrect++;
+  fb.textContent=feedbacks[q][opt];
+  fb.className='q-feedback show '+(type==='correct'?'ok':'fail');
+  document.getElementById('quizScore').textContent=`${quizCorrect} / 5`;
+}
+
+function resetQuiz(){
+  quizAnswers=[null,null,null,null,null];quizCorrect=0;
+  document.getElementById('quizScore').textContent='0 / 5';
+  document.querySelectorAll('.q-opt').forEach(b=>{b.disabled=false;b.classList.remove('correct','wrong');});
+  document.querySelectorAll('.q-feedback').forEach(f=>f.className='q-feedback');
+}
+
+function renderCelebs(){
+  const grid=document.getElementById('celebGrid');grid.innerHTML='';
+  CELEBS.forEach(c=>{
+    const div=document.createElement('div');
+    div.className='celeb-card'+(selected.has(c.id)?' selected':'')+(trained&&trainedCelebs.find(x=>x.id===c.id)?' trained':'');
+    div.onclick=()=>toggleCeleb(c.id);
+    div.innerHTML=`<div class="celeb-check">✓</div><div class="celeb-status">ОБУЧЕН</div><img class="celeb-img" src="${c.face}" alt="${c.name}" onerror="this.style.background='#0d2240'"><div class="celeb-name">${c.name}</div><div class="celeb-role">${c.role}</div>`;
+    grid.appendChild(div);
+  });
+}
+
+function toggleCeleb(id){
+  if(trained)return;
+  if(selected.has(id))selected.delete(id); else{if(selected.size>=6)return;selected.add(id);}
+  renderCelebs();updateTrainBtn();
+}
+
+function updateTrainBtn(){
+  const btn=document.getElementById('trainBtn');const n=selected.size;
+  btn.disabled=n<2;
+  if(n<2)btn.textContent=`▶ ВЫБЕРИТЕ МИН. 2 ПЕРСОНЫ (выбрано: ${n})`;
+  else btn.textContent=`▶ ОБУЧИТЬ НА ${n} ПЕРСОН${n===1?'Е':n<5?'АХ':'АХ'}`;
+}
+
+let trainingRunning=false;
+async function startTraining(){
+  if(trainingRunning||selected.size<2)return;
+  trainingRunning=true;
+  const btn=document.getElementById('trainBtn');btn.disabled=true;btn.textContent='⏳ ОБУЧЕНИЕ...';
+  const log=document.getElementById('trainLog');log.innerHTML='';
+  function addLog(msg,cls=''){const d=document.createElement('div');d.className='log-line'+(cls?' '+cls:'');d.textContent=msg;log.appendChild(d);log.scrollTop=log.scrollHeight;}
+  function activateNodes(ids){document.querySelectorAll('.nn-node').forEach(n=>n.classList.remove('active'));ids.forEach(id=>{const el=document.getElementById(id);if(el)el.classList.add('active');});}
+  const celebsList=CELEBS.filter(c=>selected.has(c.id));
+  addLog(`[INIT] Загрузка ${selected.size} классов...`,'log-cyan');await delay(400);
+  addLog(`[DATA] Извлечение IrisCode из ${selected.size*48} образцов`);await delay(500);
+  addLog(`[SEG] Сегментация U-Net → IoU=0.961`,'log-cyan');await delay(400);
+  addLog(`[NORM] Rubber sheet model 64×512px`);await delay(400);
+  addLog(`[MODEL] Инициализация CNN + Dense(128) + Dense(64)`,'log-cyan');await delay(500);
+  activateNodes(['n-i1','n-i2','n-i3']);await delay(300);
+  const ep1=document.getElementById('ep1'),ep2=document.getElementById('ep2'),ep3=document.getElementById('ep3'),ep4=document.getElementById('ep4');
+  const ep1v=document.getElementById('ep1v'),ep2v=document.getElementById('ep2v'),ep3v=document.getElementById('ep3v'),ep4v=document.getElementById('ep4v');
+  const accNum=document.getElementById('accNum'),accFill=document.getElementById('accFill');
+  for(let epoch=1;epoch<=10;epoch++){
+    const acc=Math.min(99.2,40+epoch*6+Math.random()*5);const loss=Math.max(0.02,0.9-epoch*0.085+Math.random()*.02);
+    if(epoch<=2){ep1.style.width=epoch*50+'%';ep1v.textContent=acc.toFixed(1)+'%';activateNodes(['n-i1','n-i2','n-i3','n-h1','n-h2']);}
+    if(epoch>=4&&epoch<=6){ep2.style.width=((epoch-3)/3)*100+'%';ep2v.textContent=acc.toFixed(1)+'%';activateNodes(['n-h2','n-h3','n-h4','n-h5','n-h6']);}
+    if(epoch>=8){ep3.style.width=((epoch-7)/3)*100+'%';ep3v.textContent=acc.toFixed(1)+'%';activateNodes(['n-h5','n-h6','n-h7','n-o1','n-o2']);}
+    ep4.style.width=(loss/0.9)*100+'%';ep4v.textContent=loss.toFixed(4);
+    accNum.textContent=acc.toFixed(1)+'%';accFill.style.width=acc+'%';
+    addLog(`[EPOCH ${String(epoch).padStart(2,'0')}/10] loss=${loss.toFixed(4)} acc=${acc.toFixed(1)}% val_acc=${(acc-2+Math.random()*4).toFixed(1)}%`,epoch>7?'log-ok':'');
+    await delay(1200);
+  }
+  activateNodes(['n-i1','n-i2','n-i3','n-h1','n-h2','n-h3','n-h4','n-h5','n-h6','n-h7','n-o1','n-o2']);await delay(300);
+  addLog(`[DONE] Обучение завершено! Точность: 99.1%`,'log-ok');
+  addLog(`[SAVE] Модель сохранена в iris_model.h5`,'log-cyan');
+  trained=true;trainedCelebs=[...celebsList];trainingRunning=false;
+  btn.textContent='✓ МОДЕЛЬ ОБУЧЕНА';btn.classList.add('done');btn.disabled=true;
+  renderCelebs();prepareTest();
+}
+
+function delay(ms){return new Promise(r=>setTimeout(r,ms));}
+
+let currentCeleb=null, roundNum=0;
+function prepareTest(){
+  document.getElementById('lockedMsg').style.display='none';
+  document.getElementById('quizArea').style.display='block';
+  roundNum=0;score=0;rounds=0;updateScore();nextRound();
+}
+function nextRound(){
+  if(!trained||trainedCelebs.length<2)return;
+  answered=false;roundNum++;
+  document.getElementById('roundNum').textContent=roundNum;
+  document.getElementById('resultBox').classList.remove('show','ok','fail');
+  document.getElementById('nextBtn').classList.remove('show');
+  document.getElementById('thinkText').textContent='';
+  currentCeleb=trainedCelebs[Math.floor(Math.random()*trainedCelebs.length)];
+  const eyeIdx=trainedCelebs.indexOf(currentCeleb);
+  document.getElementById('questionImg').src=EYE_IMAGES[eyeIdx%EYE_IMAGES.length];
+  document.getElementById('questionImg').onerror=function(){this.style.background='#0d2240'};
+  let wrong=trainedCelebs.filter(c=>c.id!==currentCeleb.id);shuffle(wrong);wrong=wrong.slice(0,5);
+  let choices=[currentCeleb,...wrong];shuffle(choices);
+  const grid=document.getElementById('choicesGrid');grid.innerHTML='';
+  choices.forEach(c=>{
+    const btn=document.createElement('button');btn.className='choice-btn';btn.dataset.id=c.id;
+    btn.innerHTML=`<img class="choice-avatar" src="${c.face}" alt="${c.name}" onerror="this.style.background='#0d2240'"><div class="choice-info"><div class="choice-name">${c.name}</div><div class="choice-role">${c.role}</div></div><div><div class="choice-conf" id="conf-${c.id}">—</div><div class="conf-bar"><div class="conf-fill" id="cfill-${c.id}"></div></div></div>`;
+    btn.onclick=()=>{};grid.appendChild(btn);
+  });
+  simulateThinking(choices);
+}
+async function simulateThinking(choices){
+  const think=document.getElementById('thinkText');
+  const steps=['Сегментация радужки...','Применение Gabor-фильтров...','Вычисление IrisCode...','Анализ нейронных активаций...'];
+  for(const s of steps){think.textContent=s;await delay(600);}
+  think.textContent='● МОДЕЛЬ ОПРЕДЕЛИЛА ОТВЕТ';
+  setTimeout(()=>autoAnswer(choices),400);
+}
+async function autoAnswer(choices){
+  if(answered)return;answered=true;rounds++;
+  const correct=currentCeleb.id;const modelCorrect=Math.random()<0.85;
+  const modelPick=modelCorrect?correct:choices.find(c=>c.id!==correct).id;
+  choices.forEach(c=>{let conf=c.id===modelPick?70+Math.random()*25:Math.random()*30;document.getElementById('conf-'+c.id).textContent=conf.toFixed(0)+'%';document.getElementById('cfill-'+c.id).style.width=conf+'%';});
+  await delay(300);
+  choices.forEach(c=>{const btn=document.querySelector(`[data-id="${c.id}"]`);btn.disabled=true;if(c.id===correct&&c.id===modelPick)btn.classList.add('correct');else if(c.id===modelPick&&modelPick!==correct)btn.classList.add('wrong');else if(c.id===correct)btn.classList.add('revealed');});
+  const box=document.getElementById('resultBox'),emoji=document.getElementById('resultEmoji'),text=document.getElementById('resultText'),sub=document.getElementById('resultSub');
+  if(modelCorrect){score++;box.className='result-box show ok';emoji.textContent='✅';text.textContent='МОДЕЛЬ ПРАВА';sub.textContent=`Правильно определила: ${currentCeleb.name}`;}
+  else{box.className='result-box show fail';emoji.textContent='❌';text.textContent='МОДЕЛЬ ОШИБЛАСЬ';sub.textContent=`Правильный ответ: ${currentCeleb.name}`;}
+  updateScore();document.getElementById('nextBtn').classList.add('show');
+}
+function updateScore(){document.getElementById('scoreDisplay').textContent=`${score} / ${rounds}`;document.getElementById('roundDisplay').textContent=roundNum;}
+function shuffle(arr){for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}}
+
+const sectionIds=['info','theory','training','test','live'];
+const observer=new IntersectionObserver(entries=>{entries.forEach(e=>{if(e.isIntersecting){const idx=sectionIds.indexOf(e.target.id);document.querySelectorAll('.nav-link').forEach((l,i)=>l.classList.toggle('active',i===idx));}});},{threshold:0.25});
+sectionIds.forEach(id=>{const el=document.getElementById(id);if(el)observer.observe(el);});
+init();updateTrainBtn();
+
+// ════════════════════════════
+//  SECTION 5 — LIVE DATASET
+// ════════════════════════════
+const S5_SHOTS = 5;
+const S5_MAX   = 5;
+const S5_SIZE  = 64;
+const S5_EPOCHS= 30;
+
+let s5persons     = [];   // [{name, shots:[dataURL,...]}]
+let s5active      = null; // index
+let s5stream      = null;
+let s5stream2     = null;
+let s5model       = null;
+let s5classes     = [];
+let s5history     = [];
+let s5captureMode = 'eye'; // 'eye' | 'face'
+let s5training    = false;
+
+// TF version
+window.addEventListener('load', ()=>{
+  setTimeout(()=>{
+    const el = document.getElementById('s5tfver');
+    if(typeof tf !== 'undefined'){
+      el.textContent = `v${tf.version.tfjs} ✓`;
+      el.style.color = 'var(--green)';
+    } else {
+      el.textContent = 'не загружен';
+      el.style.color = 'var(--red)';
+    }
+  }, 1200);
+});
+
+// ── Pipeline nav ──
+function s5GoPanel(idx){
+  ['s5p0','s5p1','s5p2'].forEach((id,i)=>document.getElementById(id).classList.toggle('s5-visible',i===idx));
+  ['s5pipe0','s5pipe1','s5pipe2'].forEach((id,i)=>{
+    const el=document.getElementById(id);
+    el.classList.remove('s5-active','s5-done');
+    if(i<idx) el.classList.add('s5-done');
+    else if(i===idx) el.classList.add('s5-active');
+  });
+  document.getElementById('live').scrollIntoView({behavior:'smooth'});
+}
+
+// ── Mode toggle ──
+function setMode(m){
+  s5captureMode = m;
+  document.getElementById('modeEyeBtn').classList.toggle('active', m==='eye');
+  document.getElementById('modeFaceBtn').classList.toggle('active', m==='face');
+  document.getElementById('modeHint').textContent = m==='eye'
+    ? 'Глаз: кроп центральной части кадра — ближе к реальной биометрии'
+    : 'Лицо: полный кадр — проще позиционировать';
+  // Update guides if cam is already on
+  if(s5stream){
+    document.getElementById('s5eyeguide').style.display  = m==='eye' ? 'block':'none';
+    document.getElementById('s5faceguide').style.display = m==='face'? 'block':'none';
+  }
+  // Update recog panel hint
+  const rh = document.getElementById('s5recogModeHint');
+  if(rh) rh.textContent = m==='eye'
+    ? 'Поднесите глаз к камере, совместите с рамкой'
+    : 'Встаньте перед камерой, лицо в овальной рамке';
+}
+
+// ── Camera (registration) ──
+async function s5StartCam(){
+  try {
+    s5stream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}, audio:false
+    });
+    const v = document.getElementById('s5video');
+    v.srcObject = s5stream; await v.play();
+    document.getElementById('s5overlay').style.display = 'none';
+    document.getElementById(s5captureMode==='eye'?'s5eyeguide':'s5faceguide').style.display = 'block';
+    document.getElementById('s5dot').classList.add('on');
+    document.getElementById('s5statusTxt').textContent = 'Камера активна';
+    document.getElementById('s5startBtn').disabled = true;
+    document.getElementById('s5startBtn').textContent = '✓ КАМЕРА ЗАПУЩЕНА';
+    s5UpdateCaptureBtn();
+  } catch(e){
+    document.getElementById('s5dot').classList.add('warn');
+    document.getElementById('s5statusTxt').textContent = 'Ошибка: ' + e.message;
+    alert('Нет доступа к камере. Разрешите доступ в настройках браузера.');
+  }
+}
+
+// ── Capture ──
+function s5Capture(){
+  if(s5active===null) return;
+  const p = s5persons[s5active];
+  if(p.shots.length >= S5_SHOTS) return;
+
+  const v = document.getElementById('s5video');
+  const c = document.createElement('canvas');
+  c.width = S5_SIZE; c.height = S5_SIZE;
+  const ctx = c.getContext('2d');
+
+  const vw = v.videoWidth, vh = v.videoHeight;
+  let sx, sy, sw, sh;
+
+  if(s5captureMode === 'eye'){
+    // Center crop: 50% width, 40% of that height, slightly above center
+    sw = vw * 0.5; sh = sw * 0.4;
+    sx = (vw - sw) / 2; sy = (vh - sh) / 2 - vh * 0.05;
+  } else {
+    // Full frame with 5% padding
+    sw = vw * 0.9; sh = vh * 0.9;
+    sx = vw * 0.05; sy = vh * 0.05;
+  }
+
+  ctx.drawImage(v, sx, sy, sw, sh, 0, 0, S5_SIZE, S5_SIZE);
+
+  // Flash
+  const btn = document.getElementById('s5captureBtn');
+  btn.classList.add('flash-anim');
+  setTimeout(()=>btn.classList.remove('flash-anim'), 200);
+
+  const flash = document.createElement('div');
+  flash.style.cssText='position:absolute;inset:0;background:rgba(189,142,255,.25);pointer-events:none;z-index:10';
+  document.querySelector('#s5p0 .s5-cam-wrap').appendChild(flash);
+  setTimeout(()=>flash.remove(), 280);
+
+  p.shots.push(c.toDataURL('image/jpeg', 0.85));
+  s5RenderPersons(); s5RenderStrip(); s5RenderDsStatus();
+  s5UpdateCaptureBtn(); s5CheckProceed();
+
+  const rem = S5_SHOTS - p.shots.length;
+  document.getElementById('s5captureHint').innerHTML = rem > 0
+    ? `«${p.name}»: ${p.shots.length}/${S5_SHOTS} — ещё <span>${rem}</span>`
+    : `✓ «${p.name}» — все снимки готовы!`;
+}
+
+// ── Add person ──
+function s5AddPerson(){
+  const inp = document.getElementById('s5nameInp');
+  const name = inp.value.trim();
+  const err  = document.getElementById('s5nameErr');
+  err.style.display = 'none';
+  if(!name){ err.textContent='Введите имя'; err.style.display='block'; return; }
+  if(s5persons.length >= S5_MAX){ err.textContent='Максимум 5 человек'; err.style.display='block'; return; }
+  if(s5persons.find(p=>p.name.toLowerCase()===name.toLowerCase())){ err.textContent='Такое имя уже есть'; err.style.display='block'; return; }
+  s5persons.push({name, shots:[]});
+  inp.value = '';
+  s5active = s5persons.length - 1;
+  s5RenderPersons(); s5RenderStrip(); s5RenderDsStatus();
+  s5UpdateCaptureBtn(); s5CheckProceed();
+}
+
+function s5SelectPerson(idx){
+  s5active = idx;
+  s5RenderPersons(); s5RenderStrip(); s5UpdateCaptureBtn();
+  const p = s5persons[idx];
+  const rem = S5_SHOTS - p.shots.length;
+  document.getElementById('s5captureHint').innerHTML = rem > 0
+    ? `«${p.name}»: ${p.shots.length}/${S5_SHOTS} — ещё <span>${rem}</span>`
+    : `✓ «${p.name}» — все снимки готовы!`;
+}
+
+function s5DelPerson(idx){
+  s5persons.splice(idx, 1);
+  if(s5active >= s5persons.length) s5active = s5persons.length - 1;
+  if(!s5persons.length) s5active = null;
+  s5RenderPersons(); s5RenderStrip(); s5RenderDsStatus();
+  s5UpdateCaptureBtn(); s5CheckProceed();
+}
+
+function s5RenderPersons(){
+  const list = document.getElementById('s5personList');
+  if(!s5persons.length){
+    list.innerHTML='<div style="font-size:.68rem;color:#2a4a5a;text-align:center;padding:18px">Добавьте участников выше</div>';
+    return;
+  }
+  list.innerHTML='';
+  s5persons.forEach((p,i)=>{
+    const ready = p.shots.length >= S5_SHOTS;
+    const div = document.createElement('div');
+    div.className='s5-pitem'+(ready?' ready':'')+(s5active===i?' sel':'');
+    div.onclick = ()=>s5SelectPerson(i);
+    const imgs = p.shots.slice(0,3).map(src=>`<img class="s5-pa" src="${src}">`).join('');
+    const empty = Array(Math.max(0,3-p.shots.length)).fill('<div class="s5-pa empty"></div>').join('');
+    div.innerHTML=`<div class="s5-pavatar">${imgs}${empty}</div><div class="s5-pinfo"><div class="s5-pname">${p.name}</div><div class="s5-pcount">${p.shots.length}/${S5_SHOTS} снимков</div></div>${ready?'<span class="s5-ptag">ГОТОВ</span>':''}<button class="s5-pdel" onclick="event.stopPropagation();s5DelPerson(${i})">✕</button>`;
+    list.appendChild(div);
+  });
+}
+
+function s5RenderStrip(){
+  const strip = document.getElementById('s5strip');
+  strip.innerHTML='';
+  if(s5active===null || !s5persons[s5active]) return;
+  const p = s5persons[s5active];
+  for(let i=0;i<S5_SHOTS;i++){
+    if(i<p.shots.length){
+      const img=document.createElement('img');
+      img.className='s5-thumb'+(i===p.shots.length-1?' new':'');
+      img.src=p.shots[i]; strip.appendChild(img);
+    } else {
+      const slot=document.createElement('div');
+      slot.className='s5-slot';slot.textContent=i+1; strip.appendChild(slot);
+    }
+  }
+}
+
+function s5RenderDsStatus(){
+  const box = document.getElementById('s5dsStatus');
+  box.innerHTML='';
+  s5persons.forEach(p=>{
+    const pct=Math.min(100,(p.shots.length/S5_SHOTS)*100);
+    const row=document.createElement('div');
+    row.className='s5-ds-row';
+    row.innerHTML=`<span style="min-width:80px;color:#fff;font-size:.65rem">${p.name}</span><div class="s5-ds-bar"><div class="s5-ds-fill" style="width:${pct}%;background:${pct>=100?'var(--green)':'var(--purple)'}"></div></div><span style="font-size:.62rem;color:${pct>=100?'var(--green)':'var(--text)'}">${p.shots.length}/${S5_SHOTS}</span>`;
+    box.appendChild(row);
+  });
+}
+
+function s5UpdateCaptureBtn(){
+  const btn=document.getElementById('s5captureBtn');
+  const ok=!!s5stream && s5active!==null && s5persons[s5active] && s5persons[s5active].shots.length < S5_SHOTS;
+  btn.disabled=!ok;
+}
+
+function s5CheckProceed(){
+  const ready=s5persons.filter(p=>p.shots.length>=S5_SHOTS).length;
+  document.getElementById('s5proceedBtn').disabled=ready<2;
+}
+
+// ── Go to training ──
+function s5GoTrain(){
+  if(s5stream){s5stream.getTracks().forEach(t=>t.stop());s5stream=null;}
+  s5BuildTrainUI();
+  s5GoPanel(1);
+}
+
+function s5BuildTrainUI(){
+  s5classes = s5persons.map(p=>p.name);
+  document.getElementById('s5tpClasses').textContent = s5persons.length;
+  document.getElementById('s5mSamples').textContent = s5persons.reduce((a,p)=>a+p.shots.length,0);
+
+  const prev = document.getElementById('s5dsPreview');
+  prev.innerHTML='';
+  s5persons.forEach(p=>{
+    const row=document.createElement('div');row.className='s5-dp-row';
+    row.innerHTML=`<span class="s5-dp-name">${p.name}</span><div class="s5-dp-bar"><div class="s5-dp-fill" style="width:${p.shots.length*20}%"></div></div><span class="s5-dp-count">${p.shots.length} сн.</span>`;
+    prev.appendChild(row);
+  });
+
+  // Init prob bars for recognition
+  const pb=document.getElementById('s5probBars');pb.innerHTML='';
+  s5persons.forEach(p=>{
+    const key=p.name.replace(/\s/g,'_');
+    const row=document.createElement('div');row.className='s5-pb-row';
+    row.innerHTML=`<div class="s5-pb-name">${p.name}</div><div class="s5-pb-bar"><div class="s5-pb-fill" id="s5pb-${key}"></div></div><div class="s5-pb-val" id="s5pv-${key}">0%</div>`;
+    pb.appendChild(row);
+  });
+
+  // Mode hint for recog
+  setMode(s5captureMode);
+  const rh=document.getElementById('s5reyeguide');
+  const rfh=document.getElementById('s5rfaceguide');
+  if(rh) rh.style.display='none';
+  if(rfh) rfh.style.display='none';
+}
+
+// ── S5 Log ──
+function s5Log(msg, cls=''){
+  const el=document.getElementById('s5log');
+  const sp=document.createElement('span');sp.className='ll'+(cls?' '+cls:'');sp.textContent=msg;
+  el.appendChild(sp);el.scrollTop=el.scrollHeight;
+}
+
+// ── REAL TF.js Training ──
+async function s5Train(){
+  if(s5training) return;
+  s5training = true;
+  const btn=document.getElementById('s5trainBtn');
+  btn.disabled=true;btn.textContent='⏳ ОБУЧЕНИЕ...';
+
+  // Принудительно CPU — WebGL 4.x зависает на малых датасетах
+  try { await tf.setBackend('cpu'); } catch(e) {}
+  await tf.ready();
+  s5Log('');
+  s5Log(`[TF] Backend: ${tf.getBackend()} (CPU)`,'lp');
+  s5Log(`[INIT] Подготовка датасета...`,'lc');
+
+  const allTensors=[], allLabels=[];
+
+  for(let ci=0;ci<s5persons.length;ci++){
+    const p=s5persons[ci];
+    for(const shot of p.shots){
+      allTensors.push(await s5ImgToTensor(shot));
+      allLabels.push(ci);
+    }
+    s5Log(`  → ${p.name}: ${p.shots.length} образцов`);
+    await s5Delay(80);
+  }
+
+  const total=allTensors.length;
+  s5Log(`[DATA] Итого: ${total} образцов, ${s5persons.length} классов`,'lp');
+
+  const xs=tf.stack(allTensors);
+  allTensors.forEach(t=>t.dispose());
+  const ys=tf.oneHot(tf.tensor1d(allLabels,'int32'),s5persons.length);
+
+  s5Log('[MODEL] Сборка CNN...','lp');
+  await s5Delay(200);
+
+  s5model=tf.sequential();
+  s5model.add(tf.layers.conv2d({inputShape:[S5_SIZE,S5_SIZE,3],filters:8,kernelSize:3,activation:'relu',padding:'same'}));
+  s5model.add(tf.layers.maxPooling2d({poolSize:2}));
+  s5model.add(tf.layers.conv2d({filters:16,kernelSize:3,activation:'relu',padding:'same'}));
+  s5model.add(tf.layers.maxPooling2d({poolSize:2}));
+  s5model.add(tf.layers.flatten());
+  s5model.add(tf.layers.dense({units:32,activation:'relu'}));
+  s5model.add(tf.layers.dropout({rate:0.3}));
+  s5model.add(tf.layers.dense({units:s5persons.length,activation:'softmax'}));
+
+  s5model.compile({optimizer:tf.train.adam(0.001),loss:'categoricalCrossentropy',metrics:['accuracy']});
+  s5Log(`[MODEL] Параметров: ${s5model.countParams().toLocaleString()}`,'lp');
+  s5Log('[TRAIN] Начало обучения...','lg');
+  await s5Delay(200);
+
+  await s5model.fit(xs, ys, {
+    epochs:S5_EPOCHS,
+    batchSize:Math.min(8,total),
+    shuffle:true,
+    yieldEvery:'epoch',
+    callbacks:{
+      onEpochEnd:async(epoch,logs)=>{
+        try{
+          // TF.js 4.x: метрика может быть 'acc' или 'accuracy'
+          const rawAcc = logs.acc !== undefined ? logs.acc : (logs.accuracy !== undefined ? logs.accuracy : 0);
+          const acc=(rawAcc*100).toFixed(1);
+          const loss=(logs.loss||0).toFixed(4);
+          const pct=((epoch+1)/S5_EPOCHS)*100;
+          document.getElementById('s5epFill').style.width=pct+'%';
+          document.getElementById('s5epVal').textContent=`${epoch+1}/${S5_EPOCHS}`;
+          document.getElementById('s5lossFill').style.width=Math.min(100,(logs.loss||0)*60)+'%';
+          document.getElementById('s5lossVal').textContent=loss;
+          document.getElementById('s5accFill').style.width=acc+'%';
+          document.getElementById('s5accVal').textContent=acc+'%';
+          document.getElementById('s5mAcc').textContent=acc+'%';
+          document.getElementById('s5mLoss').textContent=loss;
+          if(epoch%5===0||epoch===S5_EPOCHS-1){
+            const cls=parseFloat(acc)>75?'lg':parseFloat(acc)>45?'lw':'';
+            s5Log(`[EPOCH ${String(epoch+1).padStart(2,'0')}/${S5_EPOCHS}] loss=${loss}  acc=${acc}%`,cls);
+          }
+          await s5Delay(10); // дать браузеру перерисовать UI
+        }catch(e){console.warn('onEpochEnd error:',e);}
+      }
+    }
+  });
+
+  xs.dispose();ys.dispose();
+  s5Log('');
+  s5Log('[DONE] Обучение завершено!','lg');
+  s5Log('[DONE] Модель готова к распознаванию','lg');
+  btn.classList.add('green');btn.textContent='✓ МОДЕЛЬ ОБУЧЕНА';
+
+  setTimeout(()=>s5GoPanel(2), 1000);
+}
+
+async function s5ImgToTensor(dataURL){
+  return new Promise(resolve=>{
+    const img=new Image();
+    img.onload=()=>{
+      const c=document.createElement('canvas');c.width=S5_SIZE;c.height=S5_SIZE;
+      c.getContext('2d').drawImage(img,0,0,S5_SIZE,S5_SIZE);
+      const t=tf.browser.fromPixels(c.getContext('2d').getImageData(0,0,S5_SIZE,S5_SIZE)).toFloat().div(255);
+      resolve(t);
+    };
+    img.src=dataURL;
+  });
+}
+
+function s5Delay(ms){return new Promise(r=>setTimeout(r,ms));}
+
+// ── Recognition camera ──
+async function s5StartRecogCam(){
+  try {
+    s5stream2=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    const v=document.getElementById('s5video2');v.srcObject=s5stream2;await v.play();
+    document.getElementById('s5roverlay').style.display='none';
+    // Show correct guide based on mode
+    document.getElementById('s5reyeguide').style.display  = s5captureMode==='eye' ? 'block':'none';
+    document.getElementById('s5rfaceguide').style.display = s5captureMode==='face'? 'block':'none';
+    document.getElementById('s5rdot').classList.add('on');
+    document.getElementById('s5rstatusTxt').textContent='Камера активна';
+    document.getElementById('s5rstartBtn').disabled=true;
+    document.getElementById('s5rstartBtn').textContent='✓ КАМЕРА ЗАПУЩЕНА';
+    document.getElementById('s5recognizeBtn').disabled=false;
+  } catch(e){ alert('Нет доступа к камере: '+e.message); }
+}
+
+async function s5Recognize(){
+  if(!s5model) return;
+  const v=document.getElementById('s5video2');
+  const c=document.createElement('canvas');c.width=S5_SIZE;c.height=S5_SIZE;
+  const ctx=c.getContext('2d');
+
+  const vw=v.videoWidth,vh=v.videoHeight;
+  let sx,sy,sw,sh;
+  if(s5captureMode==='eye'){
+    sw=vw*0.5;sh=sw*0.4;sx=(vw-sw)/2;sy=(vh-sh)/2-vh*0.05;
+  } else {
+    sw=vw*0.9;sh=vh*0.9;sx=vw*0.05;sy=vh*0.05;
+  }
+  ctx.drawImage(v,sx,sy,sw,sh,0,0,S5_SIZE,S5_SIZE);
+
+  // Flash
+  const flash=document.createElement('div');
+  flash.style.cssText='position:absolute;inset:0;background:rgba(0,240,212,.18);pointer-events:none;z-index:10';
+  document.querySelector('#s5p2 .s5-cam-wrap').appendChild(flash);
+  setTimeout(()=>flash.remove(),280);
+
+  document.getElementById('s5idName').textContent='Анализ...';
+  document.getElementById('s5idConf').textContent='';
+  document.getElementById('s5idTag').textContent='ОБРАБОТКА';
+  document.getElementById('s5idTag').className='s5-id-tag wait';
+  document.getElementById('s5thinking').textContent='● применение нейронной сети...';
+
+  await s5Delay(250);
+
+  const tensor=await s5ImgToTensor(c.toDataURL('image/jpeg'));
+  const inp=tensor.expandDims(0);
+  const preds=await s5model.predict(inp).array();
+  tensor.dispose();inp.dispose();
+
+  const probs=preds[0];
+  const maxIdx=probs.indexOf(Math.max(...probs));
+  const conf=probs[maxIdx];
+  const name=s5classes[maxIdx];
+  const ok=conf>0.45;
+
+  document.getElementById('s5idName').textContent=ok?name:'Не распознан';
+  document.getElementById('s5idConf').textContent=`Уверенность: ${(conf*100).toFixed(1)}%`;
+  document.getElementById('s5idTag').textContent=ok?'ИДЕНТИФИЦИРОВАН':'НЕ РАСПОЗНАН';
+  document.getElementById('s5idTag').className='s5-id-tag '+(ok?'ok':'fail');
+  document.getElementById('s5thinking').textContent='';
+
+  // Prob bars
+  probs.forEach((p,i)=>{
+    const key=s5classes[i].replace(/\s/g,'_');
+    const fill=document.getElementById('s5pb-'+key);
+    const val=document.getElementById('s5pv-'+key);
+    if(fill){fill.style.width=(p*100)+'%';fill.className='s5-pb-fill'+(i===maxIdx?' top':'');}
+    if(val) val.textContent=(p*100).toFixed(1)+'%';
+  });
+
+  // History
+  const now=new Date();
+  s5history.unshift({name:ok?name:'???',conf:(conf*100).toFixed(0),ok,time:now.toTimeString().slice(0,5)});
+  if(s5history.length>8)s5history.pop();
+  s5RenderHistory();
+}
+
+function s5RenderHistory(){
+  const list=document.getElementById('s5hist');list.innerHTML='';
+  s5history.forEach(h=>{
+    const div=document.createElement('div');div.className='s5-hitem';
+    div.innerHTML=`<div class="s5-hdot ${h.ok?'ok':'fail'}"></div><span class="s5-hname">${h.name}</span><span class="s5-hconf">${h.conf}%</span><span class="s5-htime">${h.time}</span>`;
+    list.appendChild(div);
+  });
+}
+
+// ── Reset all ──
+function s5Reset(){
+  if(!confirm('Сбросить весь датасет и модель?')) return;
+  if(s5stream){s5stream.getTracks().forEach(t=>t.stop());s5stream=null;}
+  if(s5stream2){s5stream2.getTracks().forEach(t=>t.stop());s5stream2=null;}
+  if(s5model){s5model.dispose();s5model=null;}
+  s5persons=[];s5active=null;s5classes=[];s5history=[];s5training=false;
+
+  // Reset reg UI
+  s5RenderPersons();s5RenderStrip();s5RenderDsStatus();s5CheckProceed();
+  s5UpdateCaptureBtn();
+  document.getElementById('s5overlay').style.display='flex';
+  document.getElementById('s5eyeguide').style.display='none';
+  document.getElementById('s5faceguide').style.display='none';
+  document.getElementById('s5dot').className='s5-dot';
+  document.getElementById('s5statusTxt').textContent='Камера не запущена';
+  document.getElementById('s5startBtn').disabled=false;
+  document.getElementById('s5startBtn').textContent='▶ ЗАПУСТИТЬ КАМЕРУ';
+  document.getElementById('s5strip').innerHTML='';
+  document.getElementById('s5captureHint').innerHTML='Сначала <span>выберите человека</span> из списка';
+
+  // Reset training UI
+  document.getElementById('s5log').innerHTML='<span class="ll">// Сброс выполнен. Готов к новому датасету.</span>';
+  const tb=document.getElementById('s5trainBtn');
+  tb.disabled=false;tb.textContent='▶ ЗАПУСТИТЬ ОБУЧЕНИЕ';tb.classList.remove('green');
+  ['s5epFill','s5lossFill','s5accFill'].forEach(id=>document.getElementById(id).style.width='0%');
+  ['s5epVal','s5lossVal','s5accVal','s5mAcc','s5mLoss'].forEach(id=>document.getElementById(id).textContent='—');
+
+  // Reset recog UI
+  document.getElementById('s5roverlay').style.display='flex';
+  document.getElementById('s5reyeguide').style.display='none';
+  document.getElementById('s5rfaceguide').style.display='none';
+  document.getElementById('s5rdot').className='s5-dot';
+  document.getElementById('s5rstatusTxt').textContent='Камера не запущена';
+  document.getElementById('s5rstartBtn').disabled=false;
+  document.getElementById('s5rstartBtn').textContent='▶ ЗАПУСТИТЬ КАМЕРУ';
+  document.getElementById('s5recognizeBtn').disabled=true;
+  document.getElementById('s5idName').textContent='Ожидание...';
+  document.getElementById('s5idConf').textContent='';
+  document.getElementById('s5idTag').textContent='ГОТОВ';
+  document.getElementById('s5idTag').className='s5-id-tag wait';
+  document.getElementById('s5hist').innerHTML='<div style="font-size:.62rem;color:#2a4a5a;text-align:center;padding:12px">Нажмите «Распознать» для первого результата</div>';
+
+  s5GoPanel(0);
+}
+
+// Enter key on name input
+document.getElementById('s5nameInp').addEventListener('keydown',e=>{if(e.key==='Enter')s5AddPerson();});
+</script>
+</body>
+</html>
